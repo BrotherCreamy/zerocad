@@ -2361,7 +2361,12 @@ async function main() {
     if (!body || !sol || !sol.faces.length) return [];
     const open = new Set(s.open.flatMap((n) => openFaceNames(m, n)));
     const fi = Math.max(0, sol.faces.findIndex((f) => open.has(f.name)));
-    const world = sol.faces[fi].point;
+    // The rim is a face with a hole, and the kernel's "point inside" of it is
+    // the parametric middle — in the hole, on the floor below (picture 570's
+    // first take). The middle of the rim's edge against an inner wall is on
+    // the rim, where the wall's thickness is what the eye sees.
+    const inner = sol.edges.find((e) => e.faces.includes(fi) && e.faces.some((j) => j >= 0 && j !== fi && sol.faces[j]?.name.endsWith("'")));
+    const world = inner ? inner.mid : sol.faces[fi].point;
     const n = body.faces.find((t) => t.face === fi)?.normal ?? [0, 0, 1];
     const [ax, ay] = worldToScreen(v, world);
     const [bx, by] = worldToScreen(v, world.map((c, k) => c + n[k] * 10 / Math.max(v.scale, 1e-9)));

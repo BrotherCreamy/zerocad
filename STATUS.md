@@ -10,6 +10,36 @@ etc).
 
 ## What's working right now
 
+- **Shell** (2026-11-30, docs/plans/shell.md): a body hollowed inward to a
+  wall, faces left open. `shell("e1", 2, ["e1.lid"])` — the body, the wall,
+  the faces by their written names (`e1.lid`, `e1.base`, `e1:l2`; a place
+  `e1.m3` becomes its line's through `faceRef`); no faces is a closed
+  hollow; `setOpen("e2", [...])` replaces the faces in place. The record is
+  a `ShellFeature` in `Model.blends` beside the fillets and chamfers (the
+  map's type `ModifierFeature`), numbered with the features, in its body's
+  chain where its number falls (`chainsOf`), so a cut made after it cuts the
+  hollow body; its wall the dimension `shellThickness` (`d`-named, `set`,
+  glyph `t2`), deleted leaving the record *unbuilt*; `del("e2")` takes the
+  dimension and nothing else. The kernel's step (`ShellNode`,
+  src/solids/evaluate.ts) finds the open faces by name every rebuild
+  (`openFaceNames`: a line's places, and the shorter line standing for one a
+  profile fillet set aside), names the inner faces by `tagOffsets` as the
+  outer ones primed (`e1.base'`, a fillet's `e3.f0'`), keeps the open
+  face's name on the rim it leaves, says a face that is gone and refuses a
+  shell none of whose faces is left — and checks the answer, since SMLib
+  hands back a non-manifold shape of no volume for a wall thicker than the
+  body: refused in words, the body standing as it was, *not built* on the
+  row. The shell tool, on the modify button after chamfer: a face pressed
+  opens it (again, closes), an edge pressed picks the body closed, the
+  preview the kernel's trial; `edit shell` the same dialog on a record. The
+  organiser signs it ⊚ in the chain, says *shell* on the row, names the
+  open faces in the menu header. The oracle's `shell` case (15 cases now):
+  volume 17792 and area 18432 exact. Kept and filed: SMLib will not leave a
+  wall open where it runs into a rounded profile corner (refused with what
+  to do); its checker flags the offset of an extruded arc's wall. Unit:
+  `test/shell.test.ts`; e2e: `shell.e2e.ts` by finger and by mouse. Pictures
+  569–576.
+
 - **The oracle of parts** (2026-11-26, docs/plans/oracle.md): `test/oracle/`
   holds fourteen parts, one folder each — a `recipe.txt` of the command
   lines that make it (the walkthrough's plate, its hole through and blind,

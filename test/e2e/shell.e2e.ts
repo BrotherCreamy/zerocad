@@ -261,7 +261,7 @@ for (const device of ["iPhone", "mouse"] as const) {
       await a.page.click("#options .oact button.ok");
       await a.page.waitForTimeout(700);
       assert.deepEqual((await shells(a))[0].open, ["e1.lid", wall.name], "the wall by the line it is swept from");
-      assert.ok((await a.log()).includes(`setOpen("e2", ["e1.lid", "${wall.name}"])`), "✓ typed setOpen");
+      assert.ok((await a.log()).includes(`setOpen("e2", ["e1.lid","${wall.name}"])`), `✓ typed setOpen: ${(await a.log()).slice(-300)}`);
       const two = await settled(a);
       assert.ok(Math.abs(two[0].volume - trayOpenSide(t)) < 1e-6, `two faces open: ${two[0].volume}`);
       assert.ok(two[0].valid);

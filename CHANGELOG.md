@@ -7,6 +7,103 @@ decisions.
 
 ---
 
+## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
+
+*Gate on the branch (`claude/shell`, from `origin/claude/resume-tasks-o7q02e`
+at `7807490`): typecheck 0; unit UNIT_COUNT; kernel 11/11;
+`npm run gate:walkthrough` first, 6/6 in 114 s (the iPhone walkthrough 32 s,
+the mouse's 23 s); the full browser suite E2E_COUNT, `shell.e2e.ts` by
+finger 15.4 s and by mouse 12.6 s.*
+
+The owner, asked whether a shell is wanted (the kernel had one since the
+spike, the app no command): *"yes."* docs/plans/shell.md has the design and
+every deviation; the short form:
+
+- **`shell("e1", 2, ["e1.lid"])`** (operations.ts): the body — any feature
+  of it, as a fillet takes it — the wall, and the faces left open by their
+  written names: a cap `e1.lid`, a wall `e1:l2` by the line it is swept from
+  (a place, `e1.m3`, becomes its line's at the call). **No faces is a closed
+  hollow.** `setOpen("e2", [...])` is the dialog's. Journalled as the two
+  ops, replayed by the solids module, no format change.
+- **A `ShellFeature` in `Model.blends`**, beside the fillets and chamfers —
+  one registry of the chain's modifiers, numbered with the features, in the
+  chain where its number falls, so a cut made after it cuts the hollow body
+  (tested: a hole through the tray takes the floor's thickness only). Its
+  wall is the dimension `shellThickness` (`d`-named, `set` re-runs it, the
+  glyph reads `t2`); `del("e2")` takes the dimension and nothing else — the
+  owner's *nothing is consumed* — and deleting the dimension leaves the
+  record *unbuilt*, said. Hidden, the body is drawn solid.
+- **The kernel's step** (`ShellNode`, src/solids/evaluate.ts): the open
+  faces found by name in this build — through `openFaceNames`, every place
+  a line bounds the profile in, and the shorter line standing for a line a
+  profile fillet set aside (`standsFor`) — a copy shelled, the inner faces
+  named by `tagOffsets` as the outer ones primed (`e1.base'`, `e1.m0'`, a
+  fillet's `e3.f0'`), the rim an open face leaves keeping that face's name.
+  A face that is gone is said (*e2 no longer opens e1.m7 — e1 has no such
+  face now*) and left out; a shell none of whose faces is left is refused.
+- **The kernel's answer is checked.** SMLib, asked for a wall of 12 in a
+  plate of 10, hands back a shape that is not manifold, has no volume and
+  raises no error — drawn, the plate would have vanished with nothing in the
+  log. The evaluator refuses what is not a closed solid of less volume than
+  the body, in words (*a wall of 12 is thicker than the body allows —
+  nothing would be left inside, or a round beside it is smaller than the
+  wall; try a thinner wall*), and the body stands as it was, the row saying
+  *not built*, the reason on hover and in the log (picture 576).
+- **The shell tool**, on the modify button after chamfer: a face pressed
+  picks its body and leaves it open, again closes it, an edge pressed picks
+  the body closed; the preview is the kernel's trial (`BlendTrial` takes a
+  `ShellNode`), drawn in the body's place; in the preview an inner face is
+  its outer face and the rim keeps the face's name. The wall is the options
+  panel's field. ✓ types the one line. `edit shell` (`edit("e2")`, Edit on
+  the row) is the same dialog on a record, ✓ typing `setOpen` and `set`.
+  Guidance through `{tap}`.
+- **The organiser** signs a shell **⊚** in its body's chain (`e1 ⊚e2`),
+  says *shell* on its row, heads its menu `e2  shell of e1, open e1.lid`.
+  `ls()` says `e2  shell of e1, wall d2 = 2, open e1.lid`; `help()` has the
+  paragraph.
+- **The oracle's `shell` case** (test/oracle/shell): the plate hollowed 2
+  with its lid open — V = abc − (a − 2t)(b − 2t)(c − t) = 17792, A = 18432,
+  11 faces, centroid (0, 0, 2.4029) — built and reopened, every measure
+  exact to roundoff (volume 2.3e-16, area 0, box 0, centroid 0), bars the
+  box's. The spec's twelve cases are all built now.
+
+**Measured** (the plate 80 × 80 × 10, wall 2, lid open, Node, the kernel
+warm): `SmApiShellBrepFull` 8.9–9.3 ms (33 ms cold); 11 faces, none
+untagged, none shared; the rim 624 = 6400 − 76², tag `e1.lid`. Lid and one
+wall open 16576; a closed hollow 29344 in 12 faces; a wall of 6 in 10, 45504;
+a wall of 12 in 10, not manifold, volume 0, no error. In the browser the
+preview answers before a finger lifts.
+
+**Two things the kernel does, kept and filed (TODO.md):**
+
+- **A wall tangent to a rounded profile corner cannot be left open**:
+  `SmApiShellBrepFull` fails (status 1001) at every thickness, with the
+  arc's wall open too, and rounding the corner *after* the shell goes
+  through the profile's own fillet (*a fillet is one thing*), so there is no
+  route round it in the app. Refused with what to do — *the kernel cannot
+  leave a face open where it runs smoothly into a rounded face beside it
+  (e1.m4 into e1.m3) — open another face, or leave that corner square* —
+  and pinned in `test/shell.test.ts`, as the fillet-into-fillet refusal is.
+  The lid and a wall away from the corner open fine (measured: the third
+  wall opened, the first corner rounded, the wall's place moves from 2 to 0
+  and the tray is built with that wall open to 1e-9 of the closed form).
+- **SMLib's consistency check flags the offset of an extruded arc's
+  B-spline wall** (1–2 failures while the body is manifold and its volume
+  exact; a kernel fillet's face shelled over passes clean). The app reads
+  `manifold`, never `failures`; not understood, filed.
+
+`programOf`'s `shells` — cuts whose body never began — is `unbegun` now.
+
+Pictures: 569–572 iPhone, 573–576 mouse — the shell previewed with the lid
+open, the shell made, a wall opened by Edit, the shell refused at a wall of
+12. Decisions in TODO.md's register; what was tried and rejected in
+CONVERSATION_LOG.md.
+
+Tests: `test/shell.test.ts`, `test/oracle.test.ts` (`shell`),
+`test/dimensions.test.ts`, `test/e2e/shell.e2e.ts`.
+
+---
+
 ## 2026-11-26 — the oracle of parts: fourteen parts by command line, measured against answers derived by hand — and bug 87
 
 *Gate on the merged tree (`e295b15`, merged `--no-ff` from PR #102 after
