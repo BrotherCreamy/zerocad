@@ -765,10 +765,18 @@ export function neocadScope(h: EnvHandles): Bag {
      * included; `subtract("rg1", "c1")`, `add("rg1", "c3")` and
      * `intersect("rg1", "l9")` change it, each one undo step, and regenerate
      * every feature on it. `frame`, `face` and `regenerated` are the
-     * journal's, and never need typing.
+     * journal's, and never need typing. `at`, a point inside the face, is
+     * what a press hands over: it settles which loop is meant where the
+     * member is in several, and the region remembers it
+     * (docs/plans/pull-and-press.md) — `region("l6", "origin", null, [36, 0,
+     * 10])` is the owner's lens by its point.
      */
-    region: (member: string, frame?: string | null, face?: unknown) =>
-      said((notes) => { const r = region(model, member, frame ?? planeForRegion(member), face); notes.push(regionText(model, r)); return r; }),
+    region: (member: string, frame?: string | null, face?: unknown, at?: unknown) =>
+      said((notes) => {
+        const r = region(model, member, frame ?? planeForRegion(member), face, at, notes);
+        notes.unshift(regionText(model, r));
+        return r;
+      }),
     subtract: (r: string, member: string, face?: unknown, regenerated?: unknown) =>
       said((notes) => { subtract(model, r, member, face, regenerated, notes); notes.unshift(regionText(model, r)); return r; }),
     add: (r: string, member: string, face?: unknown, regenerated?: unknown) =>

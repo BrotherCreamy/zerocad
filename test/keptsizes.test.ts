@@ -15,8 +15,10 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded, type ResidualBlock } from "../src/kernel/problem.ts";
 import { Model } from "../src/model.ts";
 import { coplanar, dist, fix } from "../src/relations/basic.ts";
-import { parallel, perpendicular } from "../src/relations/geometry.ts";
+import { onCircle, parallel, perpendicular, pointOnLine, radius, tangent } from "../src/relations/geometry.ts";
 import { del, set } from "../src/operations.ts";
+import { pullTo } from "../src/tools/engine.ts";
+import { replay } from "./oracle/replay.ts";
 import "../src/modules/builtin.ts";
 
 await ensureKernelLoaded(await readFile(new URL("../src/kernel/wasm-gen/neocad_kernel_bg.wasm", import.meta.url)));
@@ -210,4 +212,99 @@ test("par(line, axis) in 3D: each block reads the line's six variables, never th
   j.labels.forEach((label, i) => {
     if (label?.startsWith("par(")) assert.ok((perRow.get(i) ?? 0) <= 6, `${label} row ${i}: ${perRow.get(i)} non-zeros`);
   });
+});
+
+// --- a radius is a kept size, and a frame holds it (docs/plans/pull-and-press.md) -------------------
+
+/** How far a point held on a circle is off it. */
+const offCircle = (m: Model, p: string, c: string) => {
+  const centre = m.coords(m.circular(c).center);
+  return Math.abs(Math.hypot(...m.coords(p).map((x, i) => x - centre[i])) - m.radius(c));
+};
+/** How far a point held on a line is off the line through its ends. */
+const offLine = (m: Model, p: string, l: string) => {
+  const [a, b] = m.line(l).refs.map((n) => m.coords(n));
+  const d = b.map((x, i) => x - a[i]), w = m.coords(p).map((x, i) => x - a[i]);
+  const len = Math.hypot(...d);
+  const t = w.reduce((s, x, i) => s + x * d[i], 0) / (len * len);
+  return Math.hypot(...w.map((x, i) => x - t * d[i]));
+};
+
+test("a circle's radius is a kept size: a level line crossing a circle, the crossings held on both, the line set 3 further from the centre — the radius is kept to 1e-9 (it grew 10 → 11.39), the crossings slide, and a rad keeps its own anyway", () => {
+  const m = new Model(2);
+  m.addPoint([0, 0], "o"); fix(m, "o", [0, 0]);
+  m.addCircle("o", 10, null, "c1");
+  m.addPoint([-20, 6], "a"); m.addPoint([20, 6], "b"); m.addLine("a", "b", "l1");
+  parallel(m, "l1", "origin.x");
+  m.addPoint([-8, 6], "p1"); m.addPoint([8, 6], "p2");
+  pointOnLine(m, "p1", "l1"); onCircle(m, "p1", "c1"); pointOnLine(m, "p2", "l1"); onCircle(m, "p2", "c1");
+  // The line's ends placed from the centre: a set moves the line, the crossings must follow.
+  const d1 = dist(m, "o", "a", Math.hypot(20, 6)), d2 = dist(m, "o", "b", Math.hypot(20, 6));
+  // A second circle with a `rad`, a point on it held on the same line.
+  m.addPoint([40, 0], "q"); m.addCircle("q", 5, null, "c2"); radius(m, "c2", 5);
+  m.addPoint([44, 0], "p3"); onCircle(m, "p3", "c2"); pointOnLine(m, "p3", "l1");
+  assert.equal(m.solve().solved, true);
+  assert.ok(Math.abs(m.radius("c1") - 10) < 1e-9, `the first solve keeps the radius: ${m.radius("c1")} (9.9952 before)`);
+  set(m, `${d1}.value`, Math.hypot(20, 9));
+  set(m, `${d2}.value`, Math.hypot(20, 9));
+  assert.equal(m.solve().solved, true);
+  // The straight step met the moved line by growing the circle and sliding
+  // the crossings a little each — the radius 11.39 — where nothing asked
+  // for a larger circle. Kept now: the radius is pulled back by the probe
+  // and finish as a line's length is, and the crossings slide the whole way.
+  assert.ok(Math.abs(m.radius("c1") - 10) < 1e-9, `c1's radius ${m.radius("c1")} (11.39 before)`);
+  assert.ok(Math.abs(m.radius("c2") - 5) < 1e-9, `c2's rad holds: ${m.radius("c2")}`);
+  assert.ok(Math.abs(m.coords("a")[1] - 9) < 1e-6 && Math.abs(m.coords("b")[1] - 9) < 1e-6, "the line is 9 above");
+  for (const [p, c] of [["p1", "c1"], ["p2", "c1"], ["p3", "c2"]]) {
+    assert.ok(offCircle(m, p, c) < 1e-9 && offLine(m, p, "l1") < 1e-9, `${p} is on ${c} and on the line`);
+  }
+  assert.ok(Math.abs(Math.abs(m.coords("p1")[0]) - Math.sqrt(100 - 81)) < 1e-6, `the crossing slid to where a radius-10 circle meets y = 9: ${m.coords("p1")}`);
+});
+
+test("the owner's lens by frames: a circle crossing the plate's edge, the crossings held on it and on the edge, its centre dragged twelve frames and released — the radius 18 to 1e-9 (it grew to 21.46), the crossings on both, the centre under the hand", async () => {
+  // The oracle's lens, cut as the Cut tool cuts it (test/oracle/replay.ts).
+  const { model: m } = await replay([
+    "a = pt(-40, -40, 0)", "b = pt(40, -40, 0)", "c = pt(40, 40, 0)", "d = pt(-40, 40, 0)",
+    "fix(a, [-40, -40, 0])", "fix(b, [40, -40, 0])", "fix(c, [40, 40, 0])", "fix(d, [-40, 40, 0])",
+    "ln(a, b)", "ln(b, c)", "ln(c, d)", "ln(d, a)", 'extrude("l1", 10)',
+    "o = pt(30, 0, 10)", 'onplane(o, "e1.lid")', "circ(o, 18)",
+    'cut([36, 0, 10], -10, "through")',
+  ]);
+  const centre = m.circular("c1").center;
+  const crossings = [...m.relations.values()].filter((r) => r.op === "onCircle" && r.args[1] === "c1").map((r) => r.args[0] as string);
+  assert.equal(crossings.length, 2, "the cut materialised the two crossings");
+  const c0 = m.coords(centre);
+  const by = [-6, 2, 0];
+  const work = counting(m);
+  for (let k = 1; k <= 12; k++) m.solveFrame(pullTo(m, centre, c0.map((x, i) => x + (by[i] * k) / 12)));
+  const frames = work.iterations();
+  // Each frame holds the radius exactly (a row of a dimension's weight), and
+  // nothing fights it, so the frames cost what they cost without: 194
+  // iterations against 191 measured, where the hand's own weight crept to 470.
+  assert.ok(frames < 300, `${frames} kernel iterations over twelve frames`);
+  assert.ok(Math.abs(m.radius("c1") - 18) < 1e-9 * 18, `the radius through the frames: ${m.radius("c1")} (21.46 before)`);
+  const release = m.solve();
+  assert.equal(release.solved, true);
+  assert.ok(Math.abs(m.radius("c1") - 18) < 1e-9 * 18, `the radius after the release: ${m.radius("c1")}`);
+  const target = c0.map((x, i) => x + by[i]);
+  assert.ok(Math.hypot(...m.coords(centre).map((x, i) => x - target[i])) < 1e-6, `the centre under the hand: ${m.coords(centre)} for ${target}`);
+  for (const p of crossings) assert.ok(offCircle(m, p, "c1") < 1e-6 && offLine(m, p, "l6") < 1e-6, `${p} is on the circle and on the edge`);
+  assert.equal(m.problem.solve().iterations, 0, "settled");
+});
+
+test("a frame that must change a radius does: a circle tan to the line under the hand, its centre fixed — the hold is fought and let go, the radius follows the line and the hand is exact", () => {
+  const m = new Model(2);
+  m.addPoint([0, 10], "o"); fix(m, "o", [0, 10]);
+  m.addCircle("o", 5, null, "c1");
+  m.addPoint([-20, 5], "a"); m.addPoint([20, 5], "b"); m.addLine("a", "b", "l1");
+  parallel(m, "l1", "origin.x");
+  tangent(m, "c1", "l1");
+  assert.equal(m.solve().solved, true);
+  const a0 = m.coords("a"), b0 = m.coords("b");
+  for (let k = 1; k <= 12; k++) {
+    m.solveFrame([...pullTo(m, "a", [a0[0], a0[1] + (3 * k) / 12]), ...pullTo(m, "b", [b0[0], b0[1] + (3 * k) / 12])]);
+  }
+  assert.equal(m.solve().solved, true);
+  assert.ok(Math.abs(m.coords("a")[1] - 8) < 1e-6, `the line's end under the hand: ${m.coords("a")} (a weak hold at the hand's weight left it 0.127 short)`);
+  assert.ok(Math.abs(m.radius("c1") - 2) < 1e-6, `the radius the tangency needs: ${m.radius("c1")}`);
 });

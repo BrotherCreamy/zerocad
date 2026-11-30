@@ -123,6 +123,17 @@ export function callText(op: string, args: readonly unknown[]): string {
   return `${op}(${args.map((a) => JSON.stringify(a)).join(", ")})`;
 }
 
+/**
+ * A feature call's options with where the face was pressed added — `pressed`,
+ * to six decimals, as the log shows it — as the one options object the call
+ * ends in, made where there was none. What a press's call carries when it
+ * names its face by its loops, so the region made for it remembers the point
+ * (docs/plans/pull-and-press.md, bug 87); a face one member names needs none.
+ */
+export function pressedOptions(hit: RegionHit, options: FeatureOptions | null): [FeatureOptions] {
+  return [{ ...(options ?? {}), pressed: hit.at.map((c) => Number(c.toFixed(6))) }];
+}
+
 /** `region` found in `model` as it stands — or refused, for a step planned on a region since rubbed out. */
 export function foundRegion(model: Model, region: RegionHit): RegionHit {
   const r = refind(model, region);

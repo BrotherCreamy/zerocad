@@ -1202,6 +1202,13 @@ export interface RegionStep {
   member: string;
   /** The face as it was resolved when the step was made: its members in walk order. */
   face: ProfileMember[];
+  /**
+   * Where the face was pressed, when it was — `[u, v]` in the region's own
+   * plane (`RegionEntry.frame`), so it rides with a face whose plane moves —
+   * and what `faceLoop` prefers among the loops that share the face's members
+   * (docs/plans/pull-and-press.md, bug 87). A step made by name alone has none.
+   */
+  at?: number[];
 }
 
 export interface RegionEntry {
@@ -3283,10 +3290,13 @@ export class Model {
    * Kept if it solves, folds nothing and changes those sizes less; else the
    * first answer stands.
    *
-   * Only what a direction block reads so is pulled: a line no relation reads
-   * for its direction still stretches to a `coin` on its end, and a `dist`
-   * still sets a length — a size the relations really do change (a side a
-   * dimension was just put on) is theirs, and is never pulled against them.
+   * Only what a direction block reads so is pulled — and every circle's and
+   * arc's radius the solve moved, a size no block reads for a direction and
+   * the straight step changes as freely (docs/plans/pull-and-press.md): a
+   * line no relation reads for its direction still stretches to a `coin` on
+   * its end, and a `dist` or a `rad` still sets a size — a size the relations
+   * really do change (a side a dimension was just put on) is theirs, and is
+   * never pulled against them.
    * And it is asked of every solve, not only one a direction relation began:
    * a level line whose one end is pinned somewhere else is carried there
    * whole, as it was when its row was linear and could do nothing else.
@@ -3321,6 +3331,18 @@ export class Model {
     for (const names of this.turning.values()) {
       for (const n of names) if (!turned.has(n) && this.varsOfEntity(n).some(moved)) turned.add(n);
     }
+    // **A radius is a kept size as a length is** (docs/plans/pull-and-press.md;
+    // the owner: *"if there are no other constraints on the circle, the radius
+    // should stay the same"*). No block reads a circle for its direction, so
+    // no `turns` names one; but a step that moves a point held `on` a circle
+    // changes its radius as readily as it slides the point, and a radius
+    // nothing dimensions is then whatever the straight step left it. So every
+    // circle's and arc's radius the solve moved is measured, and pulled back
+    // by the same probe and finish — a `rad`, an `eq`, a `tan` that must grow
+    // it, keep it as a `dist` keeps a length (the probe calls it owned).
+    const radii = (want: (v: number) => boolean): string[] =>
+      [...this.entities.values()].filter((e) => (e.kind === "circle" || e.kind === "arc") && want(e.radiusVar)).map((e) => e.name);
+    for (const n of radii(moved)) turned.add(n);
     // **A drift that cannot be seen is not a drift** (docs/plans/solver-cost.md).
     // Forty chained rectangles with their widths free, one gap between two of
     // them set: every point moves, so every width is measured, and fifty-two
@@ -3342,6 +3364,8 @@ export class Model {
     const blocks = new Set(part.blocks);
     const names = new Set<string>();
     for (const b of part.blocks) for (const n of this.turning.get(b) ?? []) names.add(n);
+    const partVars = new Set(part.vars);
+    for (const n of radii((v) => partVars.has(v))) names.add(n);
     const held = sizes(names);
     const before = held.reduce((sum, s) => sum + off(s), 0);
     // From the answer just found, not from where the solve began: the
@@ -3408,20 +3432,68 @@ export class Model {
    * slow collapse from a size that small (the hand goes on, and the next
    * frame is another chance), and nothing is exempted: a frame adds no
    * relation, so every zero of the user's own is already zero before it.
+   *
+   * **A frame holds every circle's radius, unless a relation needs it to
+   * change** (docs/plans/pull-and-press.md; the owner: *"if there are no
+   * other constraints on the circle, the radius should stay the same"*). A
+   * drag never resizes a circle — its one governing point is its centre
+   * (engine.ts's `pullTo`) — so a radius a frame changes is the straight
+   * step's doing, as a turned line's stretch is (`keptSizes`): the owner's
+   * lens, a circle crossing the plate's edge with the crossings held `on` it
+   * and on the edge, grew 18 → 21.5 under a drag of its centre as the step
+   * shared the motion between the radius and the crossings. So each circle's
+   * radius is held where the frame began by a row of a dimension's own weight
+   * (`FINISH_WEIGHT`): where nothing needs it to change the row is met
+   * exactly and costs nothing (194 iterations over the lens's twelve frames
+   * against 191 without, the radius 18 to 3e-11), and where a relation does
+   * — a circle `tan` to the line under the hand, its centre held — the row is
+   * fought and the radius still moves past `DRIFT`; then the frame is solved
+   * again without the holds, from where the last frame left it, and the
+   * relation and the hand have their way (every frame, 1.8× the iterations).
+   * Not a weak pull as the hand's: at the hand's weight the hold crept (470
+   * iterations, the radius 7e-6 off) and a coupled drag lagged the hand by
+   * half a frame's step; at a tenth of it the hold did not hold at all
+   * (20.2). Not an arc's: an arc's radius *is* its ends' (`arcends`), which
+   * the hand drags, so every arc drag would pay the second solve.
+   * `keptSizes` is still not asked of a frame: a pull on a length here would
+   * move a free rectangle whole under a dragged corner instead of resizing it.
    */
   solveFrame(extra: ResidualBlock[]): SolveReport {
     const ctx: SolveContext = { before: this.problem.snapshot(), L: this.extent(), exempt: new Set() };
     this.freeze(ctx);
     const held = this.stuck;
-    const report = held
+    const run = (rows: ResidualBlock[]): SolveReport => held
       ? this.problem.solve({
-        extra: extra.filter((b) => !(typeof b.varIndices === "function" ? b.varIndices() : b.varIndices).some((v) => held.vars.has(v))),
+        extra: rows.filter((b) => !(typeof b.varIndices === "function" ? b.varIndices() : b.varIndices).some((v) => held.vars.has(v))),
         only: new Set(this.problem.handles().filter((h) => !held.blocks.has(h))),
       })
-      : this.problem.solve({ extra });
+      : this.problem.solve({ extra: rows });
+    const holds = this.heldRadii(ctx);
+    let report = run([...extra, ...holds.map((h) => h.row)]);
+    if (holds.some((h) => Math.abs(Math.abs(this.problem.getVar(h.v)) - h.was) > DRIFT * h.was)) {
+      this.problem.restore(ctx.before);
+      report = run(extra);
+    }
     const fell = this.shrunk(ctx, SUSPECT);
     if (fell.length) this.problem.restore(ctx.before, this.problem.connected(this.varsOfKeys(fell)).vars);
     return report;
+  }
+
+  /**
+   * Every circle's radius as the frame begins, each with the row that holds it
+   * there (`solveFrame`). A circle a collapse has taken to nothing is not held
+   * at nothing, and a radius the frame's snapshot does not cover is new.
+   */
+  private heldRadii(ctx: SolveContext): { v: number; was: number; row: ResidualBlock }[] {
+    const out: { v: number; was: number; row: ResidualBlock }[] = [];
+    const floor = COLLAPSE * ctx.L;
+    for (const e of this.entities.values()) {
+      if (e.kind !== "circle" || e.radiusVar >= ctx.before.length) continue;
+      const was = Math.abs(ctx.before[e.radiusVar]);
+      if (!(was > floor)) continue;
+      out.push({ v: e.radiusVar, was, row: { varIndices: [e.radiusVar], fn: (l) => [l[0].abs().sub(was).mul(FINISH_WEIGHT)], label: `hold(${e.name})` } });
+    }
+    return out;
   }
 
   /**
