@@ -10,10 +10,16 @@ decisions.
 ## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
 
 *Gate on the branch (`claude/shell`, from `origin/claude/resume-tasks-o7q02e`
-at `7807490`): typecheck 0; unit UNIT_COUNT; kernel 11/11;
+at `7807490`): typecheck 0; unit 2202/2202 (the oracle's `shell` case and
+`test/shell.test.ts`'s nine among them); kernel 11/11;
 `npm run gate:walkthrough` first, 6/6 in 114 s (the iPhone walkthrough 32 s,
-the mouse's 23 s); the full browser suite E2E_COUNT, `shell.e2e.ts` by
-finger 15.4 s and by mouse 12.6 s.*
+the mouse's 23 s); the full browser suite 872 tests in 30 minutes with
+nothing else on the box and no dev-server death: 867 passed, the two picture
+skips, and 3 failed — the modify flyout's item list pinned in
+`toolbargroups.e2e.ts` (and the test after it, which arms from that list)
+and the toolbar's button census in `panels.e2e.ts`, each extended for the
+new tool and rerun with `contextmenu.e2e.ts`: 56/56. `shell.e2e.ts` by
+finger 15.4 s and by mouse 12.6 s, three runs.*
 
 The owner, asked whether a shell is wanted (the kernel had one since the
 spike, the app no command): *"yes."* docs/plans/shell.md has the design and
@@ -98,6 +104,13 @@ Pictures: 569–572 iPhone, 573–576 mouse — the shell previewed with the lid
 open, the shell made, a wall opened by Edit, the shell refused at a wall of
 12. Decisions in TODO.md's register; what was tried and rejected in
 CONVERSATION_LOG.md.
+
+| iPhone 13, by finger | mouse |
+|---|---|
+| ![iPhone: the shell tool armed, the lid tapped — the kernel's preview, a tray with its rim lit, the chip saying ✓ to shell, the thickness 2 in the panel](docs/images/569-iphone-the-shell-previewed.png) | ![Mouse: the same preview, the tray in the plate's place, the shell panel at the top left](docs/images/573-mouse-the-shell-previewed.png) |
+| ![iPhone: the shell made — the tray, the label t2 on its rim, the body row e1 ⊚ 2, the log's e2](docs/images/570-iphone-the-shell.png) | ![Mouse: the tray made, the organiser's body row e1 ⊚e2 and the feature row e2 shell, the log's shell("e1", 2, ["e1.lid"])](docs/images/574-mouse-the-shell.png) |
+| ![iPhone: Edit with the front wall tapped too — the cavity runs out through the front](docs/images/571-iphone-the-shell-a-wall-opened.png) | ![Mouse: the same, the log's setOpen("e2", ["e1.lid","e1:l1"])](docs/images/575-mouse-the-shell-a-wall-opened.png) |
+| ![iPhone: set to a wall of 12 — the plate stands solid, the header says the kernel's refusal in words, the label t12](docs/images/572-iphone-the-shell-refused.png) | ![Mouse: the same refusal, the e2 row reading not built in the warning ink, the whole reason in the log](docs/images/576-mouse-the-shell-refused.png) |
 
 Tests: `test/shell.test.ts`, `test/oracle.test.ts` (`shell`),
 `test/dimensions.test.ts`, `test/e2e/shell.e2e.ts`.
