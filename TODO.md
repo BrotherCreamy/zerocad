@@ -636,6 +636,27 @@ otherwise.
     probe calls free whatever the hand has let go of). Arcs are not held in
     a frame: an arc's radius is its ends', which the hand drags, so every
     arc drag would pay the second solve.
+  - **A cut's tool goes past the wall its profile rides** (2026-11-30, the
+    same package; `wallMargin`, solids.ts — decided without asking; say so
+    if you want it otherwise). The owner's lens is bounded by a portion of
+    the lid's edge, so the tool's flat wall lay exactly on the plate's wall,
+    and the kernel built that boolean only while a frame left the crossings
+    close enough to the edge: 3–9e-7 off built, 1.2–2.2e-6 off was refused
+    (status 1001) — the kernel's coincidence window lies between, and a
+    drag's frames stop at their cap on either side of it (the finger's
+    nudge crossed it once the radius was held; by mouse it never did). So
+    the kernel's tool, and nothing else, has every straight member that is
+    or is a portion of an edge of the body it cuts pushed outward by the
+    rule a through cut's end already uses — `throughPast`, a tenth of its
+    length and at least one unit (the lens's chord of 29.9 goes 2.99 past
+    the wall) — with its neighbours extended to meet it, a line along its
+    line, an arc round its circle. What is taken beyond the drawn edge is
+    air: the oracle holds every case to its bars unchanged. Only the
+    program handed to the kernel sees it; the insideness the modes ask and
+    the far-side walk read the profile as drawn, so no interior point is
+    looked for in the margin. Not a smaller width of its own: the frame's
+    error is 1e-6 and the width 1, so any share of the rule would do, and
+    one convention for "a tool must not stop on a face" is better than two.
   - **A solve that fails is put back, as a collapse is**, after one more
     solve from where it stopped. Without a way to shrink, a `par` and a
     `perp` on one pair end at the least-squares compromise, the rectangle
@@ -3334,11 +3355,13 @@ are flagged as such.
   oracle's case passes and its `known_failure` is dropped; a second press
   on the plate makes a new region of the lid minus the lens
   (test/regionsops.test.ts, and the walkthrough's lens step). Left, each
-  documented in the spec's As built: a later step (`subtract`, `add`,
-  `intersect`) still has no point; a point is kept in the region's frame's
-  plane, so a face that slides *in* its plane away from under its point
-  under a frame the face's points do not make (`origin`) falls back to the
-  count, where a frame read through the body's points follows it.
+  documented in the spec's As built: a point is kept in the region's
+  frame's plane, so a face that slides *in* its plane away from under its
+  point under a frame the face's points do not make (`origin`) falls back
+  to the count, where a frame read through the body's points follows it.
+- [ ] **A region tool's later click (`subtract`, `add`, `intersect`) could
+  carry its press point as the first does** (2026-11-30): not needed now,
+  the owner says; a possible later addition, the same way.
 - [x] **A lens region cannot be named at the command line** (2026-11-26,
   the oracle). `extrude("c1", …)` refuses — `"c1" is in 3 loops` — and
   every member of the lens is also a member of its neighbours, so "name a
@@ -3450,28 +3473,27 @@ are flagged as such.
           plate; every row → 0), so the bar cannot be replaced by a length
           on any row — only by a bound on the hole's place, a relation the
           owner is asked about. The register entry above has the numbers.
-    - [ ] **A lens cut's flat wall lies on the plate's wall by construction**
+    - [x] **A lens cut's flat wall lies on the plate's wall by construction**
           — a coincident-face boolean. A frame 1e-4 off made SMLib fail once
           (status 1001) before the fix and never after; the robust answer is
           a margin outward for a profile member on a body's wall, as
-          `throughPast` gives a through cut's end. **Now it fails by finger
-          on every frame from the fifth** (2026-11-30, pull-and-press: the
-          gate's iPhone lens step is red on that branch, the mouse's green).
-          With the radius held, the hand's motion that the radius used to
-          absorb goes into the free box instead, the datum plane lags more,
-          and the frames at the cap leave the crossings 1–2e-6 off the edge
-          where they were 3–9e-7 before — the far side of the kernel's
-          coincidence tolerance (the stepped finger, read after every frame,
-          in the spec's As built). Headless, the same frames leave them
-          1e-8 off and the kernel never refuses; 240 iterations instead of
-          60 still leave the datum's residual at 1e-7. Nothing in the
-          solver's remit closes this: the margin outward (solids.ts'
-          `kernelSweep`, a cut's line member that is a portion of the body's
-          own edge pushed outward past the wall, with its neighbours
-          extended to meet it) is the fix, and its width is a decision — a
-          strip past the edge would nick a feature standing just outside.
-          Until then the lens flashes mid-drag by finger and is right again
-          at release.
+          `throughPast` gives a through cut's end. **It failed by finger on
+          every frame from the fifth once the radius was held** (2026-11-30,
+          pull-and-press): the hand's motion the radius used to absorb went
+          into the free box instead, the lid's datum plane lagged more, and
+          the frames at their cap left the crossings 1–2e-6 off the edge
+          where they had been 3–9e-7 — the far side of the kernel's
+          coincidence window (the stepped finger, read after every frame, in
+          the spec's As built). **Built, the margin** (`wallMargin`,
+          solids.ts, for the kernel's program only): a cut's straight member
+          that is, or is a portion of, an edge of the body it cuts is pushed
+          outward by `throughPast` of its own length and its neighbours
+          extended to meet it; the oracle holds every case to its bars
+          unchanged, since what the margin takes is air. The register's *a
+          cut's tool goes past the wall its profile rides* has the numbers.
+          Left: a revolve's profile riding an edge of its body is not pushed
+          (no case asks for it yet), and a member whose neighbour is an
+          ellipse or a spline is left as drawn.
 - [x] **A hole undone and cut again the same, or a file saved, New and
   opened again, came back without its hole** (2026-11-26, found by the
   walkthrough gate's first run, bug 86): the kernel says *cached* and sends

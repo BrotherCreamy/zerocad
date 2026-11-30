@@ -984,6 +984,181 @@ const THROUGH_PAST = 0.1;
 const THROUGH_LEAST = 1;
 
 /**
+ * **A cut's tool goes past the wall its profile runs along** — the lateral
+ * form of `throughPast` (docs/plans/pull-and-press.md; TODO's *a lens cut's
+ * flat wall lies on the plate's wall by construction*). The owner's lens is a
+ * circle across the plate's edge: its profile is the arc inside the plate and
+ * the portion of the lid's edge between the crossings, so the tool's flat wall
+ * lies *on* the plate's wall, a boolean of two coincident faces. The kernel
+ * tolerates that only while the solver's frame leaves the crossings within
+ * its coincidence window — measured 3–9e-7 off the edge built, 1.2–2.2e-6 off
+ * refused (status 1001) — and a drag's frames stop at their cap with either.
+ * So every straight member of a cut's profile that is a portion of, or is,
+ * an edge of the body it cuts is pushed outward — away from the profile's
+ * inside, which is the body's — by `throughPast` of its own length, and its
+ * two neighbours are extended to meet it: a line's by its own line, an arc's
+ * round its own circle. What is taken away beyond the drawn edge is air,
+ * so the body built is the same body (the oracle holds every case to its
+ * bars unchanged) and nothing drawn, measured or exported sees the margin:
+ * it is the kernel's tool body only (`bodies.ts`'s program asks for it;
+ * the insideness and the far-side walk read the profile as drawn, so an
+ * interior point is never found in the margin). A member whose neighbour is
+ * not a line or an arc, or whose shifted line misses the neighbour's circle,
+ * is left as drawn.
+ */
+function wallMargin(model: Model, f: ExtrudeFeature, profile: KernelProfile): KernelProfile {
+  const edges = bodyEdges(model, f.into!, f);
+  if (!edges.size) return profile;
+  const loops = profile.loops.map((loop, k) => {
+    const out: Member[] = loop.map((m) => ({ ...m }));
+    const drawn = f.loops[k] ?? [];
+    // The kernel's members are joined end to end by their endpoints, not
+    // listed as a walk — an arc is always counter-clockwise, whichever way the
+    // loop runs through it — so the walk is found first: which member follows
+    // which, and which way each is run. Its signed area says where inside is.
+    const walk = walkOf(out);
+    if (!walk) return out;
+    const ccw = walkArea(out, walk) > 0;
+    walk.forEach(({ i, flip }, k) => {
+      const name = drawn[i] === undefined ? null : memberName(drawn[i]);
+      const m = out[i];
+      if (name === null || !edges.has(name) || m.kind !== "line") return;
+      // The line as the walk runs it.
+      const [head, tail] = flip ? [m.to, m.from] : [m.from, m.to];
+      const d = sub2(tail, head);
+      const len = Math.hypot(d[0], d[1]);
+      if (!(len > 0)) return;
+      const u: V2 = [d[0] / len, d[1] / len];
+      // Outward is away from the loop's inside: to the right of a counter-clockwise walk.
+      const o: V2 = ccw ? [u[1], -u[0]] : [-u[1], u[0]];
+      const eps = throughPast(len);
+      const shifted = (p: V2): V2 => [p[0] + eps * o[0], p[1] + eps * o[1]];
+      const n = walk.length;
+      const prev = walk[(k - 1 + n) % n], next = walk[(k + 1) % n];
+      // The neighbour before meets the line at its own walk-end, the one after at its walk-start.
+      const a = meetShifted(out[prev.i], prev.flip ? "start" : "end", shifted(head), u);
+      const b = meetShifted(out[next.i], next.flip ? "end" : "start", shifted(tail), u);
+      if (!a || !b) return;
+      out[i] = flip ? { kind: "line", from: b.at, to: a.at } : { kind: "line", from: a.at, to: b.at };
+      // Only the end each neighbour meets the line at: the lens's one arc is
+      // both neighbours, and a whole member written twice would undo the first.
+      Object.assign(out[prev.i], a.patch);
+      Object.assign(out[next.i], b.patch);
+    });
+    return out;
+  });
+  return { loops };
+}
+
+/** A member's two ends — a line's `from` and `to`, an arc's start and end on its circle — or null for one that has none to chain by. */
+function endsOf(m: Member): [V2, V2] | null {
+  if (m.kind === "line") return [m.from, m.to];
+  if (m.kind === "arc") {
+    const at = (deg: number): V2 => [m.centre[0] + m.radius * Math.cos((deg * Math.PI) / 180), m.centre[1] + m.radius * Math.sin((deg * Math.PI) / 180)];
+    return [at(m.start), at(m.end)];
+  }
+  return null;
+}
+
+/**
+ * The walk round a loop of the kernel's members: each member in the order the
+ * loop runs through them, with `flip` where it is run from its own end to its
+ * start. Null for a loop that does not chain — a member with no ends, a gap.
+ */
+function walkOf(loop: readonly Member[]): { i: number; flip: boolean }[] | null {
+  if (loop.length < 2) return null;
+  const ends = loop.map(endsOf);
+  if (ends.some((e) => e === null)) return null;
+  const size = Math.max(1, ...ends.flatMap((e) => e!.flat().map(Math.abs)));
+  const near = (p: V2, q: V2) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 1e-6 * size;
+  const out: { i: number; flip: boolean }[] = [{ i: 0, flip: false }];
+  const left = new Set(loop.map((_, i) => i).slice(1));
+  let at = ends[0]![1];
+  while (left.size) {
+    let found: { i: number; flip: boolean } | null = null;
+    for (const i of left) {
+      const [a, b] = ends[i]!;
+      if (near(at, a)) { found = { i, flip: false }; at = b; break; }
+      if (near(at, b)) { found = { i, flip: true }; at = a; break; }
+    }
+    if (!found) return null;
+    out.push(found);
+    left.delete(found.i);
+  }
+  return near(at, ends[0]![0]) ? out : null;
+}
+
+/**
+ * Every line the body `into` has for an edge as the cut `f` meets it: the
+ * edges the body's earlier sweeps were drawn on and the ones they made (lids,
+ * walls) — not the cut's own profile, which is what is being pushed, and not
+ * a later feature's, which is no edge yet.
+ */
+function bodyEdges(model: Model, into: string, f: FeatureEntry): Set<string> {
+  const root = (name: string): string => {
+    const g = model.features.get(name);
+    return g?.into && g.into !== name && model.features.has(g.into) ? root(g.into) : name;
+  };
+  const body = root(into);
+  const out = new Set<string>();
+  for (const g of model.features.values()) {
+    if (g.name === f.name) break;
+    if (root(g.name) !== body) continue;
+    for (const nm of [...g.names, ...g.loops.flat().map(memberName)]) if (model.entities.get(nm)?.kind === "line") out.add(nm);
+  }
+  return out;
+}
+
+type V2 = [number, number];
+const sub2 = (a: V2, b: V2): V2 => [a[0] - b[0], a[1] - b[1]];
+const dot2 = (a: V2, b: V2) => a[0] * b[0] + a[1] * b[1];
+
+/** The signed area of a loop walked as `walk` says, positive counter-clockwise, from its members sampled each in the walk's direction. */
+function walkArea(loop: readonly Member[], walk: readonly { i: number; flip: boolean }[]): number {
+  const pts = walk.flatMap(({ i, flip }) => { const p = memberPoints(loop[i], 32); return flip ? [...p].reverse() : p; });
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+}
+
+/**
+ * Where a member's `end` (or `start`) lands once the line it meets there has
+ * moved to pass through `p` along `u`: the member as it then is, and the point
+ * — or null where the member is not a line or an arc, runs parallel to the
+ * line, or its circle no longer reaches it.
+ */
+function meetShifted(m: Member, which: "start" | "end", p: V2, u: V2): { patch: Partial<Member>; at: V2 } | null {
+  if (m.kind === "line") {
+    const d = sub2(m.to, m.from);
+    const cross = d[0] * u[1] - d[1] * u[0];
+    if (Math.abs(cross) < 1e-12 * Math.hypot(d[0], d[1])) return null;
+    const w = sub2(p, m.from);
+    const t = (w[0] * u[1] - w[1] * u[0]) / cross;
+    const at: V2 = [m.from[0] + t * d[0], m.from[1] + t * d[1]];
+    return { at, patch: which === "end" ? { to: at } : { from: at } };
+  }
+  if (m.kind === "arc") {
+    const w = sub2(p, m.centre);
+    const b = dot2(u, w);
+    const disc = b * b - (dot2(w, w) - m.radius * m.radius);
+    if (disc < 0) return null;
+    const was = (deg: number): V2 => [m.centre[0] + m.radius * Math.cos((deg * Math.PI) / 180), m.centre[1] + m.radius * Math.sin((deg * Math.PI) / 180)];
+    const old = was(which === "end" ? m.end : m.start);
+    const roots = [-b - Math.sqrt(disc), -b + Math.sqrt(disc)].map((t): V2 => [p[0] + t * u[0], p[1] + t * u[1]]);
+    const at = roots.reduce((best, q) => (Math.hypot(...sub2(q, old)) < Math.hypot(...sub2(best, old)) ? q : best));
+    const deg = (Math.atan2(at[1] - m.centre[1], at[0] - m.centre[0]) * 180) / Math.PI;
+    // Counter-clockwise from start to end, the sweep in (0, 360].
+    const turn = (x: number) => ((x % 360) + 360) % 360 || 360;
+    if (which === "end") return { at, patch: { end: m.start + turn(deg - m.start) } };
+    return { at, patch: { start: m.end - turn(m.end - deg) } };
+  }
+  return null;
+}
+
+/**
  * A feature's sweep as the solid kernel takes it (src/solids/): its profile as
  * plain curves in its own plane, where that plane is, and the depth or the axis
  * and angle — every number read from the live, solved geometry through the
@@ -1001,16 +1176,22 @@ const THROUGH_LEAST = 1;
  * sketch plane's normal), so the kernel's lid is at z = depth exactly as the
  * extrusion dimension holds the twins. A revolve turns the positive way about
  * its axis taken with the angle's sign, as `revolveBodies` does.
+ *
+ * `how.wallMargin` — the kernel's program alone asks for it — pushes a cut's
+ * straight members that ride the cut body's own edges out past its walls
+ * (`wallMargin`); every other reader gets the profile as drawn.
  */
-export function kernelSweep(model: Model, f: FeatureEntry): { at: KernelPlacement; profile: KernelProfile; sweep: Sweep } {
-  const { at, profile, local, n } = kernelProfile(model, featurePlane(model, f), f.loops);
+export function kernelSweep(model: Model, f: FeatureEntry, how: { wallMargin?: boolean } = {}): { at: KernelPlacement; profile: KernelProfile; sweep: Sweep } {
+  const { at, profile: drawn, local, n } = kernelProfile(model, featurePlane(model, f), f.loops);
   if (f.kind === "extrude") {
     const { start, depth } = extrudeSpan(model, f);
+    const profile = how.wallMargin && f.mode === "cut" && f.into ? wallMargin(model, f, drawn) : drawn;
     // A symmetric extrude is swept from as far below its sketch as its lid is
     // above: the placement moved down, the profile in it the same.
     const origin: typeof at.origin = start === 0 ? at.origin : [0, 1, 2].map((i) => at.origin[i] + start * n[i]) as typeof at.origin;
     return { at: { ...at, origin }, profile, sweep: { kind: "extrude", depth } };
   }
+  const profile = drawn;
   const theta = model.relations.get(f.angle)?.args[1];
   if (typeof theta !== "number" || !Number.isFinite(theta) || theta === 0) throw new Error("it has no angle");
   return { at, profile, sweep: revolveSweep(model, f.axis, theta, local) };

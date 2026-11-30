@@ -249,7 +249,14 @@ etc).
   circle's radius exactly and lets go where a relation fights it**
   (`solveFrame`; a drag never resizes a circle): the owner's lens grew
   18 → 21.46 under a nudge of its centre and now moves whole, at no cost in
-  iterations (194 against 191). A sketch is no longer stiffer than
+  iterations (194 against 191). **A cut's tool goes past the wall its
+  profile rides** (`wallMargin`, solids.ts, the kernel's program only): a
+  straight member that is or is a portion of the cut body's own edge is
+  pushed out by `throughPast` of its length and its neighbours extended, so
+  the lens's flat wall no longer lies on the plate's wall — the boolean the
+  finger's frames made the kernel refuse once the radius was held. The
+  margin removes air only; the oracle's bars are unchanged. A sketch is no
+  longer stiffer than
   a feature's rows by accident of scale, so `set` of a revolve's angle
   seats its end face first (`seatTurned`), as a depth's lid is (bug 75:
   the profile slid 6; on the base 0.2). **A solve that fails is put back**

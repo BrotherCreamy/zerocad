@@ -160,30 +160,53 @@ case.
 that build did (tested on a 25 file rewritten as 24); the owner's v23 lens
 fixture opens to the same volume (test/flatprofile.test.ts, unchanged).
 
-**What the gate found, and is left red: the finger's lens frames are refused
-by the kernel.** `npm run gate:walkthrough` on the branch: 5/6, the iPhone
-lens step red, the mouse's green, twice over. The finger's nudge is read
-after every frame (a stepped copy of the test, not committed): the first
-four of its twelve steps lie inside `TAP_SLOP`, so the first frame jumps a
-third of the way; from the fifth frame on the kernel refuses the boolean
-(`subtract failed (status 1001)`) and the report says so until the release,
-which settles exactly and builds. In those frames the crossings are
-1.2–2.2e-6 off the edge `l6`; the same frames on the branch tip leave them
-3–9e-7 off, the radius growing to 20.6, and the kernel never refuses — the
-coincidence tolerance lies between. The frames hit the iteration cap in
-both builds (the TODO's *the lens's frames still run to the cap*: the
-three-point plane is a datum, read and never pushed, and the free box tilts
-by 0.3 over 80 under the drag either way). What the hold changes is where
-the hand's motion goes: the radius used to take most of it (one variable,
-the cheapest in a least-norm step) and now the free box takes a share
-(1.8 along the drag) and the datum lags more. Headless, with the pull
-exactly in the lid's plane, the same frames leave the crossings 1e-8 off
-and nothing is refused; raising the cap to 240 still leaves the datum's
-residual at 1e-7, so the cap is not the lever. The robust fix is the
-TODO's *margin outward* in solids.ts' `kernelSweep` — a cut's straight
-member that is a portion of the body's own edge pushed past the wall, its
-neighbours extended to meet it — which is another package's file and a
-decision (how wide; a strip past the edge nicks a feature standing just
-outside), so it is left to the owner with the numbers above. The spec's
-measure "the cut still built" holds at release; mid-drag, by finger, the
-lens flashes.
+**What the gate found: the finger's lens frames were refused by the kernel —
+and the cut's tool now goes past the wall its profile rides.** The first
+run of `npm run gate:walkthrough` on the branch was 5/6, the iPhone lens
+step red, the mouse's green, twice over. The finger's nudge was read after
+every frame (a stepped copy of the test, not committed): the first four of
+its twelve steps lie inside `TAP_SLOP`, so the first frame jumps a third of
+the way; from the fifth frame on the kernel refused the boolean (`subtract
+failed (status 1001)`) and said so until the release, which settled exactly
+and built. In those frames the crossings were 1.2–2.2e-6 off the edge `l6`;
+the same frames on the branch tip left them 3–9e-7 off, the radius growing
+to 20.6, and the kernel never refused — its coincidence window lies between
+those two numbers. The frames hit the iteration cap in both builds (the
+TODO's *the lens's frames still run to the cap*: the three-point plane is a
+datum, read and never pushed, and the free box tilts by 0.3 over 80 under
+the drag either way). What the hold changes is where the hand's motion goes:
+the radius used to take most of it (one variable, the cheapest in a
+least-norm step) and now the free box takes a share (1.8 along the drag)
+and the datum lags more. Headless, with the pull exactly in the lid's plane,
+the same frames leave the crossings 1e-8 off and nothing is refused;
+raising the cap to 240 still leaves the datum's residual at 1e-7, so the cap
+is not the lever.
+
+So the fix the TODO had named since bug 85 was built, decided without
+asking (say so if you want it otherwise): **`wallMargin`** (solids.ts,
+asked for by `kernelSweep(…, { wallMargin: true })`, which only the
+kernel's program in bodies.ts asks). For a cut into a body, every straight
+member of its profile that is, or is a portion of, an edge of that body as
+the cut meets it (the body's earlier sweeps' drawn edges and the lids and
+walls they made — not the cut's own profile, not a later feature's) is
+pushed outward, away from the profile's inside, by the rule a through cut's
+end already uses, `throughPast`: a tenth of the member's length and at
+least one unit, so the lens's chord of 29.93 goes 2.99 past the wall. Its
+two neighbours are extended to meet it — a line along its own line, an arc
+round its own circle (the lens's arc from 56°–304° to 44°–316°, its new ends
+on the circle). The kernel lists its members joined end to end by their
+endpoints, an arc always counter-clockwise, so the walk round the loop is
+found first and the outward side read from its signed area — the first
+attempt read the member list as the walk and pushed the owner's tilted
+plate's chord inward (the plate 42346 where 40704 is right), caught by
+test/flatprofile.test.ts. What the margin takes beyond the drawn edge is
+air, so the body is the same body: the oracle holds all fifteen cases to
+their bars unchanged, among them `box-edge-lens`, `box-edge-notch`,
+`box-edge-lens-by-region` and `cut-that-splits` (whose slot's own sides must
+not count as the body's edges — the first attempt pushed them too). No
+other reader sees the margin: the insideness the modes ask and the far-side
+walk take the profile as drawn, so an interior point is never looked for in
+the margin, and nothing drawn or exported changes. Left as drawn: a member
+whose neighbour is an ellipse or a spline, one whose shifted line misses
+its neighbour's circle, and a revolve's profile riding an edge (no case asks
+for it yet).

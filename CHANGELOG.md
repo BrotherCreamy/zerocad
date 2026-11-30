@@ -9,18 +9,22 @@ decisions.
 
 ## 2026-11-30 — pull and press: a frame holds a circle's radius, and a region remembers where it was pressed (bug 87 fixed)
 
-*Gate on the branch (`claude/pull-and-press`, from
-`origin/claude/resume-tasks-o7q02e` at `7807490`): typecheck 0; unit
-2198/2198 in 105 s (the oracle's `box-edge-lens-by-region` among them, its
-`known_failure` dropped); kernel 11/11; `npm run gate:walkthrough`
-**5/6, twice** — the iPhone lens step is red: from the fifth frame of the
-finger's nudge the kernel refuses the boolean (status 1001) until the
-release settles and builds, the mouse's step green with every new assertion
-(radius before and after to 1e-6, the crossings, the second press);
-flatprofile.e2e and cutpaths.e2e 12/12. No pictures were taken beyond the
-gate's own. The red is the TODO's coincident-wall fragility moved across the
-kernel's tolerance by the hold — the numbers and the fix it needs are in the
-spec's As built and TODO — and is left for the owner, not hidden.*
+*Gate on the branch (`claude/pull-and-press`, merged with
+`origin/claude/resume-tasks-o7q02e` at `56c5381` — the shell and the honest
+cap in): typecheck 0; unit 2208/2208 in the chain's run and 2209 with the
+margin's own test added after it (the oracle's fifteen cases among them,
+`box-edge-lens-by-region`'s `known_failure` dropped, every bar unchanged
+with the wall margin in); kernel 11/11; `npm run gate:walkthrough` **6/6
+twice in a row** (120 s each) with the lens step's new assertions (radius
+before and after the nudge to 1e-6, the crossings on the edge and the
+circle, a second Cut press on the plate); flatprofile, cutpaths, throughall
+and shell e2e 20/20. No pictures were taken beyond the gate's own.*
+
+*Before the margin the walkthrough was 5/6, twice: the iPhone lens step red,
+the kernel refusing the boolean from the fifth frame of the finger's nudge
+until the release — the coincident-wall fragility the TODO had carried since
+bug 85, which the held radius moved across the kernel's tolerance. The fix
+is below.*
 
 docs/plans/pull-and-press.md: two decisions of the owner's, one principle —
 *the person's own act decides, not a heuristic.*
@@ -86,14 +90,28 @@ docs/plans/pull-and-press.md: two decisions of the owner's, one principle —
 Left, each in the spec's *As built* and TODO: a later `subtract`/`add`/
 `intersect` step keeps no point; a face sliding within its plane away from
 its point under a frame its own points do not make (`origin`) falls back to
-the count; `extrude(at([…]), …)` as one command is still open. **And the
-finger's lens flashes mid-drag**: with the radius held, the hand's motion the
-radius used to absorb goes into the free box, the lid's datum plane lags
-more at the frame's cap, and the crossings land 1–2e-6 off the edge where
-they landed 3–9e-7 before — across the kernel's coincidence tolerance for
-the lens's wall, which lies on the plate's wall by construction. The robust
-fix is the margin outward in solids.ts (the TODO has had it since bug 85),
-a decision for the owner.
+the count; `extrude(at([…]), …)` as one command is still open.
+
+- **A cut's tool goes past the wall its profile rides** (`wallMargin`,
+  solids.ts — decided without asking; say so if you want it otherwise). With
+  the radius held, the hand's motion the radius used to absorb went into the
+  free box, the lid's datum plane lagged more at the frame's cap, and the
+  finger's frames left the lens's crossings 1.2–2.2e-6 off the plate's edge
+  where they had been 3–9e-7: the lens's flat wall lies *on* the plate's
+  wall by construction, and the kernel's coincidence window lies between
+  those numbers — it refused the boolean from the fifth frame until the
+  release. So the kernel's tool, and only it, has every straight member of a
+  cut's profile that is or is a portion of an edge of the body it cuts
+  pushed outward by the rule a through cut's end already uses
+  (`throughPast`: a tenth of its length, at least one unit — the lens's
+  chord of 29.93 goes 2.99 past the wall), its neighbours extended to meet
+  it (the lens's arc from 56°–304° to 44°–316°). What it takes beyond the
+  edge is air: the oracle holds all fifteen cases to their bars unchanged,
+  and test/flatprofile.test.ts caught the first attempt pushing the owner's
+  tilted plate's chord *inward* (the kernel's arcs are always
+  counter-clockwise, so the loop's walk is found by endpoints before its
+  outward side is read). The modes' insideness and the far-side walk read
+  the profile as drawn.
 
 ## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
 

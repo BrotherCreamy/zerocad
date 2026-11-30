@@ -82,23 +82,34 @@ keeps the count and says in the log which loop it took and the call that
 would settle it — the owner does not care much for the command line, but a
 person who reaches that line should not have to guess.
 
-**The gate is left red by finger, on purpose.** The iPhone lens step fails
-on the branch: from the fifth frame of the finger's nudge the kernel refuses
-the boolean until the release settles. Read after every frame, the crossings
-are 1–2e-6 off the plate's edge where the tip's frames left them 3–9e-7 —
-the lens's flat wall lies on the plate's wall by construction, and the
-kernel's coincidence tolerance lies between those two numbers. Both builds
-hit the frame's iteration cap (the datum plane's, an open TODO item); what
-the hold changes is that the free box now takes the share of the hand's
-motion the radius used to, so the datum lags more. Three ways out were
-weighed. Dropping the hold where the frame does not converge would switch
-the feature off in exactly the owner's scene. Raising the frame's cap does
-not reach the residual (240 iterations leave 1e-7, measured). The margin
-outward in solids.ts — the fix the TODO has named since bug 85 — is in
-another package's file and carries a decision (a strip past the edge nicks a
-feature standing just outside), so it goes to the owner with the numbers
-rather than being decided here. Softening the gate's "no refusal in the
-log" was not considered a way out: that line is bug 85's.
+**The gate went red by finger, and the cut's tool now goes past the wall.**
+The first run's iPhone lens step failed: from the fifth frame of the
+finger's nudge the kernel refused the boolean until the release settled.
+Read after every frame, the crossings were 1–2e-6 off the plate's edge where
+the tip's frames left them 3–9e-7 — the lens's flat wall lies on the plate's
+wall by construction, and the kernel's coincidence window lies between those
+two numbers. Both builds hit the frame's iteration cap (the datum plane's,
+an open TODO item); what the hold changes is that the free box now takes
+the share of the hand's motion the radius used to, so the datum lags more.
+Three ways out were weighed. Dropping the hold where the frame does not
+converge would switch the feature off in exactly the owner's scene. Raising
+the frame's cap does not reach the residual (240 iterations leave 1e-7,
+measured). The margin outward in solids.ts — the fix the TODO had named
+since bug 85 — was first left to the owner as another package's file and a
+decision on its width; the coordinator's answer was to build it with the
+width that exists, `throughPast`'s, since a cut that vanishes for a few
+frames under a finger is the very symptom the owner first reported.
+Softening the gate's "no refusal in the log" was never a way out: that line
+is bug 85's.
+
+**Why the walk is found before the outward side.** The kernel's profile
+members are joined end to end by their endpoints, and an arc is always
+counter-clockwise whichever way the loop runs through it; so the member list
+is not a walk, and a signed area taken from it is meaningless. The first
+attempt took it as one and pushed the owner's tilted plate's chord *inward*
+(flatprofile.test.ts: 42346 where 40704 is right), and counted the slot's
+own sides in `cut-that-splits` as the body's edges. The oracle, with every
+bar unchanged, is the proof the margin removes only air.
 
 **The oracle's recipe was not what the spec remembered.** The spec says the
 by-region case is `cut(...)`; it types the journal's old spelling. The case
