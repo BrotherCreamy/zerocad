@@ -9,6 +9,11 @@ decisions.
 
 ## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
 
+*Checked after the merge (`7098019`, merged from PR #104 after review):
+typecheck 0; unit 2202/2202; kernel 11/11; the walkthrough, shell,
+toolbar, panels and cut browser files 64/64 on a private dev server.
+Mirrored clean.*
+
 *Gate on the branch (`claude/shell`, from `origin/claude/resume-tasks-o7q02e`
 at `7807490`): typecheck 0; unit 2202/2202 (the oracle's `shell` case and
 `test/shell.test.ts`'s nine among them); kernel 11/11;
