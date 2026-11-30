@@ -546,9 +546,37 @@ otherwise.
     and a level line pinned at one end is carried whole, as it always was.
   - **A line no relation reads for its direction still stretches** to a
     `coin` or a `fix` on its end, as before.
+  - **Every solve keeps every circle's and arc's radius the same way**
+    (2026-11-30, docs/plans/pull-and-press.md; the owner: *"if there are no
+    other constraints on the circle, the radius should stay the same"*). No
+    block reads a circle for its direction, so no `turns` names one, but a
+    step that slides a point held `on` a circle changes its radius as
+    readily; the radius the solve moved joins `keptSizes`' list, same probe
+    and finish, no new numbers. A level line crossing a circle with the
+    crossings held on both, set 3 further from the centre: the radius 10 →
+    11.39 before, 10 to 1e-11 now, the crossings sliding; a `rad`, an `eq`,
+    a `tan` the centre cannot escape keep theirs as a `dist` keeps a length.
   - **A drag's frame is not steered**: a pull on a size there would move a
     free rectangle whole under a dragged corner instead of resizing it. A
     drag of one end of a par pair costs the other line 3.1% (it cost 47%).
+  - **A frame holds a circle's radius, exactly, unless a relation fights
+    it** (2026-11-30, the same spec; `Model.solveFrame`) — the one size a
+    frame does hold, because a drag never resizes a circle: its one
+    governing point is its centre (`pullTo`). Each circle's radius is held
+    where the frame began by a row of a dimension's weight; where it still
+    moved past `DRIFT` the frame is solved again without the holds, from
+    where the last frame left it, as the collapse rule does. The owner's
+    lens: 18 → 21.46 over twelve frames before, 18 to 3e-11 now, at 194
+    kernel iterations against 191 plain; a circle `tan` to the line under
+    the hand with its centre fixed re-solves every frame (108 against 60)
+    and the hand and the radius both end exact. Rejected, measured: a weak
+    pull at the hand's weight (470 iterations, 7e-6 off, the coupled drag
+    0.127 short of the hand) and at a tenth of it (did not hold: 20.16);
+    and carrying the pre-drag radius into the release's `keptSizes`, which
+    is exact for the lens but un-drags the line a `tan` circle follows (the
+    probe calls free whatever the hand has let go of). Arcs are not held in
+    a frame: an arc's radius is its ends', which the hand drags, so every
+    arc drag would pay the second solve.
   - **A solve that fails is put back, as a collapse is**, after one more
     solve from where it stopped. Without a way to shrink, a `par` and a
     `perp` on one pair end at the least-squares compromise, the rectangle
@@ -3226,7 +3254,7 @@ are flagged as such.
   per-bug file, decisions from exact geometry never meshes. Clone is at
   `/home/user/tangency-labs/solidcraft` (read-only, 789 MB; delete when
   disk is short). Nothing adopted without a spec in `docs/plans/`.
-- [ ] **Bug 87: the region a lens cut stands on resolves to the lid minus
+- [x] **Bug 87: the region a lens cut stands on resolves to the lid minus
   the lens** (2026-11-26, found by the oracle of parts,
   `test/oracle/box-edge-lens-by-region`, declared `known_failure` in its
   expected.json and held to failing until the fix drops the line;
@@ -3238,22 +3266,33 @@ are flagged as such.
   a second Cut press on the plate would take the region and cut everything
   but the lens; typed as journalled, the extrude of `rg2` builds the lens
   prism alone. The body of the owner's file is right only because the
-  feature carries its own loops. A fix needs more than a count: a region
-  made by a press should remember a point inside its face (the `at` the
-  tool had), or its area, and `faceLoop` prefer the loop holding it.
-  Decide first: a format bump (the region's face gains a point) or an
-  area tie-break (no bump; a lens and its outside sliver have different
-  areas, but two equal cells would still tie).
-- [ ] **A lens region cannot be named at the command line** (2026-11-26,
+  feature carries its own loops. **Fixed** (2026-11-30,
+  docs/plans/pull-and-press.md; the owner decided the format bump, not the
+  area tie-break): a region made by a press remembers the point pressed, in
+  its plane's own coordinates — `region("l6", "origin", ["l6", "c1"], [36,
+  0])`, format 25 — and `faceLoop` prefers the innermost loop holding it;
+  a 24 file opens with no point and chooses by the count as before. The
+  oracle's case passes and its `known_failure` is dropped; a second press
+  on the plate makes a new region of the lid minus the lens
+  (test/regionsops.test.ts, and the walkthrough's lens step). Left, each
+  documented in the spec's As built: a later step (`subtract`, `add`,
+  `intersect`) still has no point; a point is kept in the region's frame's
+  plane, so a face that slides *in* its plane away from under its point
+  under a frame the face's points do not make (`origin`) falls back to the
+  count, where a frame read through the body's points follows it.
+- [x] **A lens region cannot be named at the command line** (2026-11-26,
   the oracle). `extrude("c1", …)` refuses — `"c1" is in 3 loops` — and
   every member of the lens is also a member of its neighbours, so "name a
   member only one of them has" has no answer; the journal's
   `region(member, frame, face)` is bug 87's. The oracle's `replay.ts`
   stands in with `cut([x, y, z], depth, "through")`, the Cut tool's press
-  by its world point. A command of that shape in `replenv` —
-  `extrude(at([36, 0, 10]), -10, …)`, or a `region` that takes a point —
-  would make every recipe plain commands and give a person at the command
-  line what the finger has. Decide the spelling first.
+  by its world point. **Half done by bug 87's fix** (2026-11-30): `region`
+  takes a point as its fourth argument, so `region("c1", null, null, [36,
+  0, 10])` names the lens and `extrude("rg3", -10, { mode: "cut", end:
+  "through" })` cuts it — two lines where the finger has one. An
+  `extrude(at([36, 0, 10]), …)` of its own, which would make the oracle's
+  stand-in a plain command, is still open; the owner does not care much
+  for the command line, so it waits for someone who does.
 - [ ] **`shell` has no command** (2026-11-26, the oracle's case 11 not
   built). `SolidKernel.shell(s, open, thickness)` exists and nothing in
   `operations.ts`, the modules or `programOf` reaches it: a shell is not a
@@ -3291,12 +3330,19 @@ are flagged as such.
           datum's origin and normal unmodelled — the undamped step now
           descends 8.15e-6 → 3.3e-6, the rest the datum's. The architecture's
           *every other frame is a datum*; the release settles it in a dozen.
-    - [ ] **The radius drifts under a drag of the centre**: 18 → 20.6 for
+    - [x] **The radius drifts under a drag of the centre**: 18 → 20.6 for
           the 7-unit nudge, both hands, before and after. The radius is
           dimensioned by nothing, two points are held on the circle and on
           the edge, so the frame shares the centre's motion between the
           radius and the crossings, and `keptSizes` keeps no radius. Should
-          the circle move whole? The owner's call.
+          the circle move whole? The owner's call. **Decided and built**
+          (2026-11-30, docs/plans/pull-and-press.md; the owner: *"based on
+          constraints. if there are no other constraints on the circle, the
+          radius should stay the same"*): a frame holds every circle's radius
+          exactly and lets go where a relation fights the hold
+          (`Model.solveFrame`); the walkthrough's lens step asserts the
+          radius before and after to 1e-6. The register's *a frame holds a
+          circle's radius* has the measurements.
     - [ ] **The datum's switch is a step**: at the bar a row on the cap jumps
           by lever × bar / chord (0.2 for the lens). Measured only where a
           body turns whole (the up-to-face test's block), which passes; a
@@ -3306,7 +3352,24 @@ are flagged as such.
           — a coincident-face boolean. A frame 1e-4 off made SMLib fail once
           (status 1001) before the fix and never after; the robust answer is
           a margin outward for a profile member on a body's wall, as
-          `throughPast` gives a through cut's end.
+          `throughPast` gives a through cut's end. **Now it fails by finger
+          on every frame from the fifth** (2026-11-30, pull-and-press: the
+          gate's iPhone lens step is red on that branch, the mouse's green).
+          With the radius held, the hand's motion that the radius used to
+          absorb goes into the free box instead, the datum plane lags more,
+          and the frames at the cap leave the crossings 1–2e-6 off the edge
+          where they were 3–9e-7 before — the far side of the kernel's
+          coincidence tolerance (the stepped finger, read after every frame,
+          in the spec's As built). Headless, the same frames leave them
+          1e-8 off and the kernel never refuses; 240 iterations instead of
+          60 still leave the datum's residual at 1e-7. Nothing in the
+          solver's remit closes this: the margin outward (solids.ts'
+          `kernelSweep`, a cut's line member that is a portion of the body's
+          own edge pushed outward past the wall, with its neighbours
+          extended to meet it) is the fix, and its width is a decision — a
+          strip past the edge would nick a feature standing just outside.
+          Until then the lens flashes mid-drag by finger and is right again
+          at release.
 - [x] **A hole undone and cut again the same, or a file saved, New and
   opened again, came back without its hole** (2026-11-26, found by the
   walkthrough gate's first run, bug 86): the kernel says *cached* and sends
