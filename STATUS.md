@@ -34,6 +34,19 @@ etc).
   typed command can name a region that shares every member with its
   neighbours.
 
+- **The cap's datum, measured to its end and kept** (2026-11-30,
+  docs/plans/honest-cap.md): the owner asked for no arbitrary bar on when
+  a cut's cap reads as turned, so the honest normal (the chord as Duals of
+  every cap row) was measured on the conflict test, bug 85's lens and the
+  boss on a free block. Finding: with an honest normal a dimension against
+  a through cut is not a conflict of the relations — the hole slides along
+  the top's infinite plane, which nothing bounds, and every row goes to
+  zero (at 0.01° of lean and 28,648 of slide, all under 5e-4); the verdict
+  with any length on any row is where the damped step stalls. The datum
+  stands as a different problem, not a patch. No code changed; the tables
+  are in `test/honestcap.measure.ts`, run on either side of any change to
+  `src/relations/solidref.ts`.
+
 - **The walkthrough gate** (2026-11-26, docs/plans/walkthrough-gate.md,
   bugs 85 and 86): `npm run gate:walkthrough` runs
   `test/e2e/walkthrough.e2e.ts` alone, before anything else on every merge
