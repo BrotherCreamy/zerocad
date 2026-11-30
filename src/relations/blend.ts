@@ -1,5 +1,6 @@
 // The one number a fillet or a chamfer is held by (docs/plans/solid-fillets.md):
-// its radius, or its setback along each face.
+// its radius, or its setback along each face — and a shell's wall thickness
+// (docs/plans/shell.md), the same kind of number of the same kind of record.
 //
 // A **dimension with no equations**. A blend's shape is the solid kernel's
 // (src/solids/), derived every rebuild and never solved; what is relational is
@@ -15,8 +16,8 @@
 
 import type { Model } from "../model.ts";
 
-function size(model: Model, op: "filletRadius" | "chamferSetback", value: unknown): string {
-  const what = op === "filletRadius" ? "a fillet's radius" : "a chamfer's setback";
+function size(model: Model, op: "filletRadius" | "chamferSetback" | "shellThickness", value: unknown): string {
+  const what = op === "filletRadius" ? "a fillet's radius" : op === "chamferSetback" ? "a chamfer's setback" : "a shell's thickness";
   if (typeof value !== "number" || !Number.isFinite(value) || !(value > 0)) {
     throw new Error(`${what} is a length more than 0, got ${JSON.stringify(value) ?? String(value)}`);
   }
@@ -33,4 +34,9 @@ export function filletRadius(model: Model, radius: number): string {
 /** A chamfer's setback along each face, as a dimension: `chamferSetback(2)` → `d8`. */
 export function chamferSetback(model: Model, setback: number): string {
   return size(model, "chamferSetback", setback);
+}
+
+/** A shell's wall thickness, as a dimension: `shellThickness(2)` → `d9` (docs/plans/shell.md). */
+export function shellThickness(model: Model, thickness: number): string {
+  return size(model, "shellThickness", thickness);
 }

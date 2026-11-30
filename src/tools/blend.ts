@@ -37,7 +37,7 @@ import { press, type FeatureDialog, type FeatureStep, type Hand, type PointerInf
 import type { OptionSpecs } from "./options.ts";
 import { FeatureTool, callText } from "./feature.ts";
 import { REGION_GREEN } from "./region.ts";
-import type { BlendFeature, Model } from "../model.ts";
+import { isBlendFeature, type BlendFeature, type Model } from "../model.ts";
 import { blendSize, chamferEdges, filletEdges, setEdges } from "../blends.ts";
 import { set } from "../operations.ts";
 import { PREFIX, pairTrial, type BlendTrial, type BodyView } from "../bodies.ts";
@@ -592,7 +592,9 @@ abstract class EditBlendTool extends BlendTool {
 
   protected get blend(): BlendFeature | null {
     const t = this.ctx.target;
-    return t !== undefined && this.ctx.model.blends.has(t) ? this.ctx.model.blendOf(t) : null;
+    // A shell shares the registry and not this dialog (tools/shell.ts has its own).
+    const b = t !== undefined ? this.ctx.model.blends.get(t) : undefined;
+    return b && isBlendFeature(b) ? b : null;
   }
 
   protected trialId(): number {

@@ -100,7 +100,7 @@ function blend(model: Model, op: "fillet" | "chamfer", journal: string, feature:
   if (rest.length) {
     made = model.asOperation(journal, [feature, rest, size], () => {
       const d = op === "fillet" ? filletRadius(model, size as number) : chamferSetback(model, size as number);
-      return model.addBlend({ kind: op, into: body, edges: rest, size: d, names: [d], owns: [d] }).name;
+      return model.addBlend<BlendFeature>({ kind: op, into: body, edges: rest, size: d, names: [d], owns: [d] }).name;
     });
   }
   let last = "";
@@ -144,7 +144,7 @@ export function setEdges(model: Model, feature: string, edges: string[]): string
   const was: BlendFeature = model.blendOf(feature);
   const list = checkEdges("setEdges", edges);
   return model.asOperation("setEdges", [feature, list], () => {
-    model.rewriteBlend(feature, { kind: was.kind, into: was.into, edges: list, size: was.size, names: was.names, owns: was.owns });
+    model.rewriteBlend<BlendFeature>(feature, { kind: was.kind, into: was.into, edges: list, size: was.size, names: was.names, owns: was.owns });
     return feature;
   });
 }

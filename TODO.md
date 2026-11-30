@@ -75,7 +75,7 @@ otherwise.
     rounds (240 iterations in all, what a stuck solve was measured creeping
     for; nothing settling took more than eighteen).
   - **A cut with no base is no body**: left out and said, listed in
-    `programOf`'s `shells`, its faces not drawn — **outline only**, the
+    `programOf`'s `unbegun` (was `shells`, renamed when the shell feature arrived), its faces not drawn — **outline only**, the
     geometry it is. Not a tinted shell: the shell is what read as a boss,
     whatever its ink.
   - **A refused feature's row says *not built***, the word alone in the

@@ -6,28 +6,31 @@
 
 import { defineModule } from "../modules.ts";
 import { defineDimension } from "../model.ts";
-import { defineRebuild, extrude, regen, rehold, revolve, setEnd, unsweep } from "../operations.ts";
+import { defineRebuild, extrude, regen, rehold, revolve, setEnd, setOpen, shell, unsweep } from "../operations.ts";
 import { chamferEdges, filletEdges, setEdges } from "../blends.ts";
-import { chamferSetback, filletRadius } from "../relations/blend.ts";
+import { chamferSetback, filletRadius, shellThickness } from "../relations/blend.ts";
 
-// A fillet's radius and a chamfer's setback are dimensions — `d`-named, `set`
-// re-runs them — but not typed relations: one with no fillet round it would be
-// a number holding nothing. So they are declared here, as `extrusion` is in
-// model.ts, rather than as a module relation, which would put them on the
-// command line.
+// A fillet's radius, a chamfer's setback and a shell's wall are dimensions —
+// `d`-named, `set` re-runs them — but not typed relations: one with no fillet
+// round it would be a number holding nothing. So they are declared here, as
+// `extrusion` is in model.ts, rather than as a module relation, which would
+// put them on the command line.
 defineDimension("filletRadius", 0);
 defineDimension("chamferSetback", 0);
+defineDimension("shellThickness", 0);
 defineRebuild("filletRadius", (m, a) => void filletRadius(m, a[0] as number));
 defineRebuild("chamferSetback", (m, a) => void chamferSetback(m, a[0] as number));
+defineRebuild("shellThickness", (m, a) => void shellThickness(m, a[0] as number));
 import { svg } from "../tools/icons.ts";
 import { CutTool, ExtrudeTool } from "../tools/extrude.ts";
 import { RevolveTool } from "../tools/revolve.ts";
 import { PlaneTool } from "../tools/plane.ts";
 import { EditExtrudeTool, EditRevolveTool } from "../tools/edit.ts";
 import { EdgeChamferTool, EdgeFilletTool, EditChamferTool, EditFilletTool } from "../tools/blend.ts";
+import { EditShellTool, ShellTool } from "../tools/shell.ts";
 
 defineModule("solids", {
-  label: "Solids: extrude, revolve, the plane to draw on, bodies, fillets and chamfers of their edges",
+  label: "Solids: extrude, revolve, the plane to draw on, bodies, fillets and chamfers of their edges, shells",
   tools: {
     extrude: ExtrudeTool,
     // Extrude's cut, a tool of its own (docs/plans/solid-tools-intuitive.md): into
@@ -45,9 +48,13 @@ defineModule("solids", {
     chamfer: EdgeChamferTool,
     "edit fillet": { ctor: EditFilletTool, listed: false },
     "edit chamfer": { ctor: EditChamferTool, listed: false },
+    // A body hollowed to a wall, its faces left open (docs/plans/shell.md), on
+    // the same modify button: a modifier of one body, as the round is.
+    shell: ShellTool,
+    "edit shell": { ctor: EditShellTool, listed: false },
   },
   groups: {
-    modify: ["round", "chamfer"],
+    modify: ["round", "chamfer", "shell"],
     // Cut beside Extrude on one button, as SolidWorks puts Extruded Cut beside
     // Extruded Boss — no button of its own, so an iPhone's column keeps its
     // thirteen. The surfaces module adds its surface after them.
@@ -77,6 +84,9 @@ defineModule("solids", {
     // profile's flat quarter-round corner beside it by the depth.
     round: svg("round", `<path d="M2 14h8V8.5A4 4 0 0 0 6 4.5H2z"/><path d="M6 4.5l3-2.5h1A4 4 0 0 1 14 6v5.5L10 14"/><path d="M10 8.5l4-2.5"/>`),
     chamfer: svg("chamfer", `<path d="M2 14h8V8L6.5 4.5H2z"/><path d="M6.5 4.5 9.5 2h1L14 5.5v6L10 14"/><path d="M10 8l4-2.5"/>`),
+    // The extrude's slab with its top open: the rim of the wall round the
+    // hollow, and the inner wall seen going down into it (docs/plans/shell.md).
+    shell: svg("shell", `<path d="M2 6.5h7l5-3.5H7zM2 6.5v6h7l5-3.5V3M9 6.5v6"/><path d="M4 6h3.5l2.6-1.9H6.6zM7.5 6v2.6"/>`),
   },
   operations: {
     // Journalled with its profile resolved (see `extrude`), so a replay walks
@@ -97,6 +107,11 @@ defineModule("solids", {
     filletEdges,
     chamferEdges,
     setEdges,
+    // A body hollowed to a wall, faces left open (docs/plans/shell.md): the
+    // typed `shell`, and the dialog's `setOpen`. Faces are journalled by their
+    // written names; a replay asks no kernel.
+    shell,
+    setOpen,
     // How an extrude ends, changed afterwards (docs/plans/solid-tools-intuitive.md):
     // the edit dialog's end row types it.
     setEnd,
@@ -222,5 +237,20 @@ defineModule("solids", {
     "           will not fillet an edge that runs into an earlier fillet: add",
     "           it to that fillet instead. Equal setback only; no variable",
     "           radius or face fillets yet.",
+    '           shell("e1", 2, ["e1.lid"]) hollows a body to a wall 2 thick',
+    "           with the faces named left open (e1.lid, e1.base, e1:l2 — a",
+    "           wall by the line it is swept from); no faces, a closed hollow.",
+    "           A feature (e3) in e1's chain after what it hollows — a cut",
+    '           made after it cuts the hollow body; its wall a dimension',
+    '           (set("d4.value", 3)); its inner faces named after the outer',
+    "           ones, primed (e1.base', e1.m0'); the rim an open face leaves",
+    "           keeps the face's name. The shell tool (the modify button):",
+    '           arm("shell", { thickness: 2 }), click a face to leave it open',
+    "           (again to close it), an edge for a closed hollow, see it",
+    '           hollowed, ✓. edit("e3") opens it again; setOpen("e3", [...])',
+    "           types the faces. A face a change took is left out, said; a",
+    "           wall thicker than the body allows is refused, said, and the",
+    "           body stands as it was. Nothing is consumed: del(\"e3\") leaves",
+    "           the solid as it was.",
   ],
 });

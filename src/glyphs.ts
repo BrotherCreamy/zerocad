@@ -369,6 +369,11 @@ export function labelFor(op: string, args: unknown[]): string | null {
       const v = args[0];
       return typeof v === "number" ? `C${formatValue(v)}` : null;
     }
+    // A shell's wall (docs/plans/shell.md): `t2`, the drafting shorthand for a thickness.
+    case "shellThickness": {
+      const v = args[0];
+      return typeof v === "number" ? `t${formatValue(v)}` : null;
+    }
     // A circular pattern's step (docs/plans/sketch-edit.md): radians stored,
     // degrees drawn, as `ang`'s.
     case "rotation": {

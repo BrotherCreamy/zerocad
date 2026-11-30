@@ -97,6 +97,7 @@ const NOT_DRAWN: Record<string, string> = {
   plane: "chooses the plane; draws nothing",
   round: "a solid's edge fillet: the kernel's, no model point",
   chamfer: "a solid's edge chamfer: the kernel's, no model point",
+  shell: "a solid hollowed to a wall: the kernel's, no model point (shell.md)",
   surface: "a surface of faces already drawn — no point",
   edge: "an edge extrude: its points are the curves', moved by one chord (profiles-held.md)",
 };
