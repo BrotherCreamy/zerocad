@@ -29,13 +29,16 @@
 // layer, the painter's, the occlusion answer and the quiet set take a
 // kernel's body exactly as they take an extrude's.
 
-import { isBlendFeature, type FeatureEntry, type Model } from "./model.ts";
+import { isBlendFeature, isShellFeature, type FeatureEntry, type Model } from "./model.ts";
 import { chainsOf, interiorPoint, modeOf, type Chain } from "./modes.ts";
 import { insideProfile } from "./solids/profile.ts";
 import { kernelSweep } from "./solids.ts";
+import { openFaceNames } from "./operations.ts";
 import type { Face } from "./faces.ts";
 import { depth, viewAxes, worldToScreen, type View } from "./view.ts";
-import { allNodes, isBlend, nodeKeys, type BlendNode, type PairBlendNode, type BodyResult, type Node, type NodeOp, type Program, type ProgramResult } from "./solids/evaluate.ts";
+import {
+  allNodes, isBlend, isShell, nodeKeys, type BlendNode, type PairBlendNode, type ShellNode, type BodyResult, type Node, type NodeOp, type Program, type ProgramResult,
+} from "./solids/evaluate.ts";
 import { featureLabel, tagParts } from "./solids/naming.ts";
 import { surfacePrograms, type PairAsk } from "./surfaces.ts";
 import type { SolidsClient } from "./solids/client.ts";
@@ -72,7 +75,7 @@ export interface ProgramOf {
    * was asked for, under a plain prism — what the owner read as "the cut
    * changed to add".
    */
-  shells: string[];
+  unbegun: string[];
   /** The preview tried in it, if any. */
   trial?: BlendTrial;
 }
@@ -87,8 +90,8 @@ export interface ProgramOf {
  */
 export interface BlendTrial {
   body: string;
-  /** A fillet or chamfer of edges — or, on a surface, one between two surfaces (surfaces.md). */
-  node: BlendNode | PairBlendNode;
+  /** A fillet or chamfer of edges — or, on a surface, one between two surfaces (surfaces.md) — or a shell (shell.md). */
+  node: BlendNode | PairBlendNode | ShellNode;
   /** Bodies the preview takes in and so stands for: the other surface of a fillet between two, not drawn on its own meanwhile. */
   hides?: string[];
   replace?: number;
@@ -102,7 +105,7 @@ export interface BlendTrial {
 export function programOf(model: Model, all = false, trial: BlendTrial | null = null): ProgramOf {
   const chains = new Map<string, Chain>();
   const skipped: ProgramOf["skipped"] = [];
-  const shells: string[] = [];
+  const unbegun: string[] = [];
   const bodies: Program["bodies"] = [];
   /** Every body's nodes, shown or not and of one sweep or more: what a surface taken from a body's face is built from. */
   const nodesOf = new Map<string, Node[]>();
@@ -117,6 +120,18 @@ export function programOf(model: Model, all = false, trial: BlendTrial | null = 
         nodes.push({ id: featureId(f.name), op: f.kind, edges: [...f.edges], size: typeof size === "number" ? size : NaN });
         continue;
       }
+      if (isShellFeature(f)) {
+        if (!nodes.length) continue;
+        const size = model.relations.get(f.size)?.args[0];
+        // Open faces are written names (`e1:l2`), resolved to the kernel's
+        // names of this build here — every place the line bounds the profile
+        // in (docs/plans/shell.md). A name that resolves to no place now (a
+        // line that left the profile) goes to the kernel as it is, so the
+        // kernel says it is missing and the log names it.
+        const open = f.open.flatMap((n) => openFaceNames(model, n));
+        nodes.push({ id: featureId(f.name), op: "shell", open, thickness: typeof size === "number" ? size : NaN });
+        continue;
+      }
       const sw = f;
       // A cut with nothing before it has nothing to cut: with its base not
       // laid out it is left out too, and said, rather than made the body —
@@ -125,7 +140,7 @@ export function programOf(model: Model, all = false, trial: BlendTrial | null = 
       if (nodes.length === 0 && (modeOf(sw) === "cut" || modeOf(sw) === "intersect")) {
         if (said) {
           skipped.push({ feature: f.name, why: `${chain.steps[0].name} is not built, so there is nothing for it to ${modeOf(sw)}` });
-          shells.push(f.name);
+          unbegun.push(f.name);
         }
         continue;
       }
@@ -180,7 +195,7 @@ export function programOf(model: Model, all = false, trial: BlendTrial | null = 
     chains.set(b.name, { name: b.name, features: [], steps: [] });
     bodies.push({ name: b.name, nodes });
   }
-  return { program: { bodies, prefix: PREFIX, chord: CHORD, angle: ANGLE }, chains, skipped, shells, ...(trial ? { trial } : {}) };
+  return { program: { bodies, prefix: PREFIX, chord: CHORD, angle: ANGLE }, chains, skipped, unbegun, ...(trial ? { trial } : {}) };
 }
 
 /**
@@ -611,10 +626,11 @@ export class Bodies {
       // when the best the kernel could do is better than nothing.
       const had = this.good.get(b.name);
       if (!result.solid) continue;
-      // A fillet or chamfer refused is left out and the rest of the body
-      // stands — the body without it is the body now (a cut that took its
-      // edges is drawn cut). Any other refusal keeps the last good body.
-      const blends = new Set(p.program.bodies.find((x) => x.name === b.name)?.nodes.filter(isBlend).map((n) => n.id) ?? []);
+      // A fillet, chamfer or shell refused is left out and the rest of the
+      // body stands — the body without it is the body now (a cut that took its
+      // edges is drawn cut; a wall thicker than the plate leaves the plate
+      // solid, said). Any other refusal keeps the last good body.
+      const blends = new Set(p.program.bodies.find((x) => x.name === b.name)?.nodes.filter((n) => isBlend(n) || isShell(n)).map((n) => n.id) ?? []);
       const refused = result.failed.filter((f) => !blends.has(f.id));
       if (refused.length && had && had.features.join() === features.join()) continue;
       if (had && had.result.key === result.key) continue;
@@ -672,10 +688,10 @@ export class Bodies {
       }
     }
     // A cut whose body was never begun is no solid either — its base refused
-    // by the solids layer (`shells`), or left out of every body (an unbuilt
+    // by the solids layer (`unbegun`), or left out of every body (an unbuilt
     // or open base, modes.ts's `left`): its profile and chords are drawn as
     // the geometry they are, its faces not at all.
-    for (const f of this.current?.shells ?? []) replaces.add(f);
+    for (const f of this.current?.unbegun ?? []) replaces.add(f);
     if (this.model) {
       for (const l of chainsOf(this.model).left) {
         const f = this.model.features.get(l.feature);
@@ -786,9 +802,11 @@ export class Bodies {
       const own = (id: number) => id !== trial && allNodes(b.nodes).some((n) => n.id === id);
       for (const f of r.failed) if (own(f.id)) about(name(f.id), `${name(f.id)} could not be applied to ${b.name}: ${f.why}`);
       // A fillet some of whose edges a change took (docs/plans/solid-fillets.md): the rest are still rounded.
+      // A shell some of whose open faces a change took (docs/plans/shell.md): the rest are still open.
       for (const m of (r.missing ?? []).filter((x) => own(x.id))) {
         const what = model?.blends.get(name(m.id))?.kind ?? "fillet";
-        about(name(m.id), `${name(m.id)} no longer ${what === "fillet" ? "fillets" : "chamfers"} ${m.edges.join(", ")} — ${b.name} has no such edge now`);
+        if (what === "shell") about(name(m.id), `${name(m.id)} no longer opens ${m.edges.join(", ")} — ${b.name} has no such face now`);
+        else about(name(m.id), `${name(m.id)} no longer ${what === "fillet" ? "fillets" : "chamfers"} ${m.edges.join(", ")} — ${b.name} has no such edge now`);
       }
       for (const i of r.idle) {
         const mode = model?.features.get(name(i.id)) ? modeOf(model.features.get(name(i.id)) as FeatureEntry) : "add";

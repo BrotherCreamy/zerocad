@@ -12,7 +12,7 @@
 
 import { addEllipse, checkEllipse, ellipseOf, semiAxes } from "./kinds/ellipse.ts";
 import { Dual } from "./kernel/dual.ts";
-import { Model, endRelation, parseFaceName, parsePointTriple, spanOf, unitOf, type Entity, type ProfileMember } from "./model.ts";
+import { Model, endRelation, isBlendFeature, parseFaceName, parsePointTriple, spanOf, unitOf, type Entity, type ProfileMember } from "./model.ts";
 import { join, leave } from "./among.ts";
 import * as shapes from "./tools/shapes.ts";
 import { describeFeature, describeRelation } from "./picking.ts";
@@ -24,7 +24,7 @@ import * as geom from "./relations/geometry.ts";
 import { measure } from "./relations/measure.ts";
 import {
   add, construction, del, extrude, fillet, hole, intersect, loopOfMember, orientingPlane, peelOptions, regen, region,
-  regionText, revolve, set, setEnd, endSaid, subtract, unhole,
+  regionText, revolve, set, setEnd, setOpen, shell, endSaid, subtract, unhole, describeShell,
 } from "./operations.ts";
 import { chamferEdges, describeBlend, filletEdges, setEdges } from "./blends.ts";
 import { describeSurface, noSuchSurface, surfaceBlend } from "./surfaces.ts";
@@ -726,6 +726,14 @@ export function neocadScope(h: EnvHandles): Bag {
     /** A fillet's or chamfer's edges, replaced in place: `setEdges("e3", [...])` — the feature dialog's ✓. */
     setEdges: (feature: string, edges: string[]) => setEdges(model, feature, edges),
     /**
+     * A body hollowed to a wall, faces left open (docs/plans/shell.md):
+     * `shell("e1", 2, ["e1.lid"])` — a feature in e1's chain, its wall a
+     * dimension; `shell("e1", 2)` a closed hollow. `setOpen("e3", [...])`
+     * replaces its open faces in place — the shell dialog's ✓.
+     */
+    shell: (feature: string, thickness: number, open?: string[]) => shell(model, feature, thickness, open),
+    setOpen: (feature: string, open: string[]) => setOpen(model, feature, open),
+    /**
      * How an extrude ends, changed afterwards — the edit dialog's end row:
      * `setEnd("e2", "through")` (through all: the far vertex of what it goes
      * through, held on its lid by the relation `e2_through`),
@@ -1124,8 +1132,10 @@ export function neocadScope(h: EnvHandles): Bag {
           const count = `    ${own.length} made${hid ? `, ${hid} hidden` : ""} — members(${JSON.stringify(f.name)}) lists them`;
           return [mark(f.name, describeFeature(model, f)), ...(own.length ? [count] : [])];
         }),
-        // Fillets and chamfers: what they round, and their size (blends.ts).
-        ...[...model.blends.values()].map((b) => `${mark(b.name, describeBlend(model, b))}\n    edges ${b.edges.join(" ")}`),
+        // Fillets and chamfers: what they round, and their size (blends.ts); shells: their wall and what is open (operations.ts).
+        ...[...model.blends.values()].map((b) => (isBlendFeature(b)
+          ? `${mark(b.name, describeBlend(model, b))}\n    edges ${b.edges.join(" ")}`
+          : mark(b.name, describeShell(model, b)))),
         // Surfaces, record by record (surfaces.ts): what each made or changed.
         ...[...model.surfaces.values()].map((x) => mark(x.name, describeSurface(model, x))),
         ...[...model.groups.values()].map((g) => `${g.name}  group of ${g.members.length ? g.members.join(" ") : "nothing yet"}`
@@ -1170,12 +1180,14 @@ export function neocadScope(h: EnvHandles): Bag {
      */
     edit: (feature: unknown) => {
       // A fillet or chamfer: its edges lit, a click on an edge in or out, its
-      // size in the panel (tools/blend.ts's edit dialog).
+      // size in the panel (tools/blend.ts's edit dialog). A shell: its open
+      // faces lit, a click on a face in or out, its wall in the panel
+      // (tools/shell.ts's).
       if (typeof feature === "string" && model.blends.has(feature)) {
         if (!h.arm) throw new Error("no viewport in this environment");
-        const b = model.blendOf(feature);
+        const b = model.blends.get(feature)!;
         const size = model.relationOf(b.size).args[0] as number;
-        h.arm(`edit ${b.kind}`, { [b.kind === "fillet" ? "radius" : "setback"]: size }, feature);
+        h.arm(`edit ${b.kind}`, { [b.kind === "fillet" ? "radius" : b.kind === "chamfer" ? "setback" : "thickness"]: size }, feature);
         return `editing ${feature}`;
       }
       // A region: the region tool, armed on it (docs/plans/regions-as-operations.md).

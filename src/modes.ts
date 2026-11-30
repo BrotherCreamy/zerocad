@@ -31,7 +31,7 @@
 // Pure: a function of the model, at the operations' height (operations.ts
 // asks it inside `extrude` and `revolve`).
 
-import type { BlendFeature, FeatureEntry, FeatureMode, Model, ProfileMember } from "./model.ts";
+import type { FeatureEntry, FeatureMode, Model, ModifierFeature, ProfileMember } from "./model.ts";
 import { kernelProfile, kernelSweep } from "./solids.ts";
 import { insideProfile, memberPoints } from "./solids/profile.ts";
 import type { V2 } from "./solids/kernel.ts";
@@ -65,7 +65,7 @@ export interface Chain {
    * blend where its number falls, so it rounds what the features made before
    * it left, and a cut made after it cuts the rounded body.
    */
-  steps: (FeatureEntry | BlendFeature)[];
+  steps: (FeatureEntry | ModifierFeature)[];
 }
 
 export interface Chains {
@@ -86,7 +86,7 @@ export interface Chains {
 export function chainsOf(model: Model, opts: { hidden?: boolean } = {}): Chains {
   const out: Chains = { bodies: [], left: [], alone: [] };
   const bodyOf = new Map<string, Chain>();
-  const hidden = (f: FeatureEntry | BlendFeature) => !opts.hidden && model.hidden.has(f.name);
+  const hidden = (f: FeatureEntry | ModifierFeature) => !opts.hidden && model.hidden.has(f.name);
   // The blends, each taken in just before the first sweep numbered after it:
   // a blend applies to what was made before it. Merged rather than sorted, so
   // the sweeps' own order is the registry's, exactly as it always was.
@@ -102,7 +102,8 @@ export function chainsOf(model: Model, opts: { hidden?: boolean } = {}): Chains 
         continue;
       }
       if (!target) {
-        out.left.push({ feature: b.name, why: `it ${b.kind === "fillet" ? "fillets" : "chamfers"} edges of ${b.into}, which is no longer there` });
+        const does = b.kind === "fillet" ? "fillets edges of" : b.kind === "chamfer" ? "chamfers edges of" : "hollows";
+        out.left.push({ feature: b.name, why: `it ${does} ${b.into}, which is no longer there` });
         continue;
       }
       bodyOf.set(b.name, target);

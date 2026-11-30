@@ -12,14 +12,16 @@ import { addSpline } from "./relations/spline.ts";
 import {
   Model, ORIGIN, SETTABLE_PROPERTY, endName, endRelation, entityKind, extrudeOfDepth, extrudeOfEnd, isClosedEntity, isCurveKind, memberName,
   parseValueRef, referentOf, referentsOf, valueArgIndex,
-  EXTENTS, FEATURE_MODES, parseFaceName, type BlendFeature, type Entity, type Expansion, type Extent, type ExtrudeFeature, type FeatureDraft, type FeatureEntry,
-  type FeatureMode, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionStep, type SurfaceEntry,
+  EXTENTS, FEATURE_MODES, isShellFeature, parseFaceName, wallName, type BlendFeature, type Entity, type Expansion, type Extent, type ExtrudeFeature, type FeatureDraft,
+  type FeatureEntry, type FeatureMode, type ModifierFeature, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionStep,
+  type ShellFeature, type SurfaceEntry,
 } from "./model.ts";
+import { shellThickness } from "./relations/blend.ts";
 import { bodyNameOf, defaultMode, resolveMode } from "./modes.ts";
 import { faceAhead, farSide, lidOff } from "./farside.ts";
 import { throughPast } from "./solids.ts";
 import { coplanar, dist, onPlane } from "./relations/basic.ts";
-import { capPoints, faceRef, faceSource, planeNow } from "./relations/solidref.ts";
+import { capPoints, faceKernelNames, faceRef, faceSource, planeNow } from "./relations/solidref.ts";
 import { followWith, linksOf, partnersOf, syncTwins } from "./twins.ts";
 import { angle, arcEndpoints, diameter, majorAxis, minorAxis, onCircle, onEllipse, perpendicular, pointOnLine, radius, tangent } from "./relations/geometry.ts";
 import { chordPair, extrusion, extrusionChord, lidReach } from "./relations/extrusion.ts";
@@ -2567,6 +2569,8 @@ function remapBlends(model: Model, before: FeatureEntry, after: FeatureEntry, ma
   if ([...place].every(([i, j]) => i === j)) return;
   const face = new RegExp(`^${before.name}\\.m(\\d+)$`);
   for (const b of [...model.blends.values()]) {
+    // A shell names faces by what they are swept from, never by a place: nothing of it moves (docs/plans/shell.md).
+    if (isShellFeature(b)) continue;
     const edges = b.edges.map((e) => e.split("|").map((part) => {
       const hit = face.exec(part);
       const to = hit ? place.get(Number(hit[1])) : undefined;
@@ -2574,7 +2578,7 @@ function remapBlends(model: Model, before: FeatureEntry, after: FeatureEntry, ma
     }).join("|"));
     if (edges.some((e, i) => e !== b.edges[i])) {
       const { name, ...draft } = b;
-      model.rewriteBlend(name, { ...draft, edges });
+      model.rewriteBlend<BlendFeature>(name, { ...draft, edges });
     }
   }
 }
@@ -5102,7 +5106,7 @@ function linkedClosure(model: Model, names: string[]): Set<string> {
 }
 
 /** The relation that **is** a record, beside the record: an extrude's depth, a revolve's angle, a blend's or a surface's size. */
-function dimensionOf(f: FeatureEntry | BlendFeature | SurfaceEntry): string | undefined {
+function dimensionOf(f: FeatureEntry | ModifierFeature | SurfaceEntry): string | undefined {
   if (f.kind === "extrude" && "depth" in f) return f.depth;
   if (f.kind === "revolve" && "angle" in f) return f.angle;
   return (f as BlendFeature | SurfaceEntry).size;
@@ -5641,3 +5645,115 @@ function relinkOne(model: Model, name: string): boolean {
 
 // Closing first — it makes a line's partner — then the twins, which read it.
 followWith(relinkOpen);
+
+// ---- shell (docs/plans/shell.md) ------------------------------------------------------
+//
+// `shell("e1", 2, ["e1.lid"])`: a body hollowed inward to a wall 2 thick, the
+// lid left open — a tray; with no faces, a closed hollow. **An operation,
+// because it makes structure**: a record in the model's registry of the
+// chain's modifiers (`ShellFeature`, beside the fillets) and the dimension
+// that holds its wall. It makes no entity and no equation of shape — the
+// hollow body is the solid kernel's (src/solids/evaluate.ts), derived from
+// the chain every rebuild — so it cannot over- or under-constrain anything,
+// and the one way it could leave the model malformed (a record naming a face
+// no name could be) is refused here. The owner: *nothing is consumed* — the
+// body's features stay what they were, and deleting the shell leaves the
+// solid as it was.
+//
+// **Faces are written names, checked for shape and never for presence**,
+// as a blend's edges are: a cap `e1.lid`, a wall by the line it is swept
+// from `e1:l2` (a wall given by its place, `e1.m3` — the kernel's tag a pick
+// carries — becomes the wall of the line now there, `faceRef`), a face only
+// the kernel knows (`e3.f0`). Whether the body has it is the kernel's to say,
+// and asynchronously: a face no longer there is said in the log and left out
+// (bodies.ts), and a shell none of whose faces is left is refused there.
+
+/** A face's written name, or null: no `|` (that is an edge), a dot or a colon after the feature (a cap, a wall, a kernel face). */
+const FACE_SHAPE = /^e\d+(\.[A-Za-z]\w*'?|:[^.:|\s]+)$/;
+
+function checkOpen(op: string, open: unknown): string[] {
+  if (open === undefined) return [];
+  if (!Array.isArray(open)) throw new Error(`${op} takes the faces to leave open as a list, like ["e1.lid"] — or none, for a closed hollow`);
+  const out: string[] = [];
+  for (const f of open) {
+    if (typeof f !== "string" || !FACE_SHAPE.test(f)) {
+      throw new Error(`${op}: ${JSON.stringify(f) ?? String(f)} is not a face's name — a face is e1.lid, e1.base, or e1:l2 for the wall swept from l2`);
+    }
+    if (!out.includes(f)) out.push(f);
+  }
+  return out;
+}
+
+/** The body a feature is part of, for a shell to hollow: refused, in words, for anything else. */
+function bodyToShell(model: Model, op: string, feature: unknown): string {
+  if (model.dim !== 3) throw new Error(`${op} hollows a solid, and a ${model.dim}D model has no solid`);
+  if (typeof feature !== "string" || !(model.features.has(feature) || model.blends.has(feature))) {
+    throw new Error(`${op} takes the body first — a feature of it, as ls() lists them (e1, e2, …) — got ${JSON.stringify(feature) ?? String(feature)}`);
+  }
+  const body = bodyNameOf(model, feature);
+  if (body === null) throw new Error(`"${feature}" is in no body now — it was left out of its own`);
+  return body;
+}
+
+/**
+ * Hollows a body: `shell("e1", 2, ["e1.lid"])` — a feature (`e3`) after
+ * everything the body was made of so far, its wall a dimension
+ * (`set("d4.value", 3)`), the faces named left open; none, a closed hollow.
+ * Returns the feature's name.
+ */
+export function shell(model: Model, feature: string, thickness: number, open?: string[]): string {
+  const body = bodyToShell(model, "shell", feature);
+  const faces = checkOpen("shell", open).map((f) => faceRef(model, f));
+  return model.asOperation("shell", [feature, thickness, faces], () => {
+    const d = shellThickness(model, thickness);
+    return model.addBlend<ShellFeature>({ kind: "shell", into: body, open: faces, size: d, names: [d], owns: [d] }).name;
+  });
+}
+
+/**
+ * A shell's open faces, replaced: `setOpen("e3", ["e1.lid", "e1:l2"])` — what
+ * the shell dialog's ✓ types when faces were picked in or out. In place, under
+ * the same name, so the thickness and every reference to `e3` stay.
+ */
+export function setOpen(model: Model, feature: string, open: string[]): string {
+  if (typeof feature !== "string" || !model.blends.has(feature) || !isShellFeature(model.blends.get(feature)!)) {
+    throw new Error(`setOpen takes a shell first, got ${JSON.stringify(feature) ?? String(feature)}`);
+  }
+  const was = model.shellOf(feature);
+  const faces = checkOpen("setOpen", open).map((f) => faceRef(model, f));
+  return model.asOperation("setOpen", [feature, faces], () => {
+    model.rewriteBlend<ShellFeature>(feature, { kind: "shell", into: was.into, open: faces, size: was.size, names: was.names, owns: was.owns });
+    return feature;
+  });
+}
+
+/** A modifier's one number — a blend's size, a shell's wall — as its dimension holds it now. */
+export function modifierSize(model: Model, f: ModifierFeature): number {
+  const v = model.relations.get(f.size)?.args[0];
+  return typeof v === "number" ? v : NaN;
+}
+
+/**
+ * **The kernel's names, this build, of a shell's open face** — what the
+ * program and the tool's preview hand the kernel for a written name
+ * (docs/plans/shell.md). A cap is itself; a wall by its line is every place
+ * the line bounds the profile in (`faceKernelNames`); and a wall whose line a
+ * profile fillet set aside is the wall of the shorter line standing in for it
+ * (`standsFor`, docs/plans/fillets-one-thing.md) — the same plane, trimmed, so
+ * the face a person opened stays the open one when its corner is rounded. A
+ * name that resolves to no place now (a line that left the profile) goes as
+ * it is, so the kernel says it is missing and the log names it.
+ */
+export function openFaceNames(model: Model, written: string): string[] {
+  const p = parseFaceName(written);
+  const face = p?.entity !== undefined ? wallName(p.feature, standsFor(model, p.entity)) : written;
+  const names = faceKernelNames(model, face);
+  return names.length ? names : [written];
+}
+
+/** One line for a shell — what `ls()` prints and the organiser's menu heads: `e3  shell of e1, wall d4 = 2, open e1.lid`. */
+export function describeShell(model: Model, s: ShellFeature): string {
+  const v = modifierSize(model, s);
+  return `${s.name}  shell of ${s.into}, wall ${s.size}${Number.isFinite(v) ? ` = ${Math.round(v * 1000) / 1000}` : ""}`
+    + `, ${s.open.length ? `open ${s.open.join(" ")}` : "closed"}`;
+}

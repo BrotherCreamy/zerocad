@@ -64,6 +64,26 @@ export interface BlendNode {
   size: number;
 }
 
+/**
+ * A shell of the body as the nodes before it left it (docs/plans/shell.md):
+ * hollowed inward to a wall `thickness` thick, the faces named in `open` left
+ * open — none for a closed hollow. **Faces by name**, as a blend's edges are:
+ * `e1.lid` is the lid in whatever topology the rebuild made, and every face
+ * answering to a name is opened (the pieces of a split face share it). A name
+ * no face answers to is said (`missing`) and left out; a shell none of whose
+ * named faces is there is refused and left out of the chain. The kernel keeps
+ * each face's tag on the inner wall it offsets from it, so the inner faces
+ * are named primed — `e1.base'`, `e1.m0'` (naming.ts's `tagOffsets`) — and
+ * the rim an open face leaves keeps that face's name.
+ */
+export interface ShellNode {
+  id: number;
+  op: "shell";
+  open: string[];
+  /** The wall, inward: the hollow is inside the body as it was. */
+  thickness: number;
+}
+
 // ---- surfaces (docs/plans/surfaces.md) --------------------------------------
 //
 // A surface is evaluated as a body is: a chain of nodes, the first making it,
@@ -161,10 +181,14 @@ export interface PairBlendNode {
 
 export type SurfaceNode = SheetNode | PlanarNode | FaceNode | OffsetNode | TrimNode | KnitNode | ThickenNode | SolidifyNode | PairBlendNode;
 
-export type Node = SweepNode | BlendNode | SurfaceNode;
+export type Node = SweepNode | BlendNode | ShellNode | SurfaceNode;
 
 export function isBlend(n: Node): n is BlendNode {
   return n.op === "fillet" || n.op === "chamfer";
+}
+
+export function isShell(n: Node): n is ShellNode {
+  return n.op === "shell";
 }
 
 const SURFACE_OPS: readonly string[] = ["sheet", "planar", "face", "offset", "trim", "knit", "thicken", "solidify", "pairFillet", "pairChamfer"];
@@ -255,7 +279,7 @@ export function nodeKeys(nodes: readonly Node[]): string[] {
   const keys: string[] = [];
   let chain = "";
   for (const n of nodes) {
-    chain = `${chain}|${JSON.stringify(isBlend(n) ? [n.id, n.op, n.edges, n.size] : isSurfaceNode(n) ? n : [n.id, n.op, n.sweep, n.profile, n.at])}`;
+    chain = `${chain}|${JSON.stringify(isBlend(n) ? [n.id, n.op, n.edges, n.size] : isShell(n) ? [n.id, n.op, n.open, n.thickness] : isSurfaceNode(n) ? n : [n.id, n.op, n.sweep, n.profile, n.at])}`;
     keys.push(hash(chain));
   }
   return keys;
@@ -403,6 +427,7 @@ export class Evaluator {
   /** One node: its sweep, tagged, and its boolean with what came before. Null when it adds nothing to the chain. */
   private node(n: Node, index: number, before: Solid | null, c: Chain): Solid | null {
     if (isBlend(n)) return this.blend(n, index, before, c);
+    if (isShell(n)) return this.shell(n, index, before, c);
     if (isSurfaceNode(n)) return this.surface(n, index, before, c);
     const k = this.k;
     let tool: Solid;
@@ -530,6 +555,74 @@ export class Evaluator {
     });
     if (k.sheet(out)) tagNewBoundary(k, out, n.id);
     return out;
+  }
+
+  /**
+   * A shell of the body as it stands (docs/plans/shell.md): its open faces
+   * found by name in this topology, the kernel's shell on a copy (the solid
+   * before it stays the cache's), and each inner face tagged as the offset of
+   * the face it was made from (`tagOffsets`: the kernel copies a face's tag
+   * onto its offset, measured in the spike and again here). The rim an open
+   * face leaves keeps that face's tag, so it keeps that face's name.
+   *
+   * **The kernel does not refuse a wall thicker than the body**: asked for a
+   * wall of 12 in a plate of 10 it answers a shape with no faces inside out
+   * — not manifold, volume 0 — and no error (measured, 2026-11-30). So the
+   * answer is checked: a shell that is not a closed solid, or has no volume
+   * left, is refused with the reason a person can act on.
+   */
+  private shell(n: ShellNode, index: number, before: Solid | null, c: Chain): Solid | null {
+    const k = this.k;
+    const fail = (why: string) => { c.failed.push({ node: index, id: n.id, why }); return null; };
+    if (before === null) return fail("there is no body to shell");
+    if (!(n.thickness > 0) || !Number.isFinite(n.thickness)) return fail(`its thickness is ${n.thickness}, and must be more than 0`);
+    const faces = k.faces(before);
+    const names = namesOf(faces, k.edges(before), this.prefix, this.blends, this.bare).faces;
+    const wanted = new Set(n.open);
+    const picked: number[] = [];
+    const found = new Set<string>();
+    names.forEach((name, i) => {
+      if (!wanted.has(name)) return;
+      picked.push(i);
+      found.add(name);
+    });
+    const missing = n.open.filter((f) => !found.has(f));
+    if (n.open.length && !picked.length) {
+      return fail(`none of the faces it opens is on the body now (${n.open.join(", ")}) — a face it named was taken by a change before it`);
+    }
+    if (missing.length) c.missing.push({ node: index, id: n.id, edges: missing });
+    const was = k.volume(before);
+    // `shell` spends the copy and hands back a new handle — refused, it has
+    // spent it too (smlib.ts deletes before it reads the status), so nothing
+    // is freed here on a throw.
+    let shelled: Solid | null;
+    try {
+      shelled = k.shell(k.copy(before), picked, n.thickness);
+    } catch (e) {
+      // Measured (test/shell.test.ts): SMLib will not leave a flat face open
+      // where it runs smoothly into a rounded face beside it — a wall tangent
+      // to a profile corner's fillet — whatever the wall, and with the
+      // rounded face open too. Said as what to do, as the fillet's own
+      // refusal is.
+      const edges = k.edges(before);
+      const tangent = picked.flatMap((i) => edges.flatMap((e) => {
+        if (!e.faces.includes(i)) return [];
+        const j = e.faces[0] === i ? e.faces[1] : e.faces[0];
+        return j >= 0 && faces[i].kind === "plane" && faces[j].kind !== "plane" ? [`${names[i]} into ${names[j]}`] : [];
+      }));
+      if (tangent.length) {
+        return fail(`the kernel cannot leave a face open where it runs smoothly into a rounded face beside it (${[...new Set(tangent)].join(", ")}) — `
+          + `open another face, or leave that corner square (${message(e)})`);
+      }
+      return fail(`the kernel could not hollow the body to a wall of ${n.thickness} (${message(e)})`);
+    }
+    if (shelled === null) return fail("this kernel has no shell");
+    if (!k.manifold(shelled) || !(k.volume(shelled) > 0) || !(k.volume(shelled) < was)) {
+      k.free(shelled);
+      return fail(`a wall of ${n.thickness} is thicker than the body allows — nothing would be left inside, or a round beside it is smaller than the wall; try a thinner wall`);
+    }
+    tagOffsets(k, before, shelled);
+    return shelled;
   }
 
   /** Whether any picked edge ends where an edge of an earlier blend's face does. */

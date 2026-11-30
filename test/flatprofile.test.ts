@@ -236,7 +236,7 @@ test("bug 83: a cut whose plate is not built is no body of its own — left out,
   assert.deepEqual(prog.program.bodies, [], "no body: the cut is not built as one (it was, as 'new' — a boss of the hole's shape)");
   assert.deepEqual(prog.skipped.map((s) => s.feature), [p.feature, hole]);
   assert.match(prog.skipped[1].why, new RegExp(`^${p.feature} is not built, so there is nothing for it to cut`));
-  assert.deepEqual(prog.shells, [hole]);
+  assert.deepEqual(prog.unbegun, [hole]);
   // What the face layer is handed: the cut's faces are nobody's to draw.
   const bodies = new Bodies(null, () => {});
   bodies.sync(m);

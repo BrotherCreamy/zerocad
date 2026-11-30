@@ -148,7 +148,7 @@ test("the toolbar has a button per registered tool: its icon, with a tooltip and
   // modify group since trim everything, so the fillet is behind its face
   // (docs/plans/trim-everything.md).
   const tools = ((await app.repl("tools()")).value as string[]).map((t) => t.split(" ")[0])
-    .filter((t) => !["circle3", "arc3", "sketch", "polygon", "slot", "region", "constrain", "round", "chamfer",
+    .filter((t) => !["circle3", "arc3", "sketch", "polygon", "slot", "region", "constrain", "round", "chamfer", "shell",
       "bevel", "fillet", "extend", "offset", "mirror", "pattern", "cut", "surface", "edge", "spline"].includes(t));
   const buttons = await app.page.$$eval("#toolbar button", (els) =>
     els.map((el) => ({

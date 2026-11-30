@@ -176,7 +176,8 @@ export function tagParts(t: number, blends: ReadonlySet<number> = NO_BLENDS): { 
   const f = Math.floor(t / 1000), r0 = t % 1000;
   const r = r0 % ROLE_OFFSET;
   const member = r >= ROLE_MEMBER ? r - ROLE_MEMBER : null;
-  if (member !== null && blends.has(f)) return { feature: f, role: `f${member}`, member };
+  // A blend's face offset by a shell (docs/plans/shell.md) is primed as a sweep's is: `e3.f0'`, the fillet's inner wall.
+  if (member !== null && blends.has(f)) return { feature: f, role: `f${member}${r0 >= ROLE_OFFSET ? "'" : ""}`, member };
   if (r === ROLE_START || r === ROLE_END) return { feature: f, role: r === ROLE_START ? "start" : "end", member: null };
   const role = r === ROLE_BASE ? "base" : r === ROLE_LID ? "lid" : `m${member}`;
   return { feature: f, role: `${role}${r0 >= ROLE_OFFSET ? "'" : ""}`, member };

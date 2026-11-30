@@ -33,6 +33,43 @@ otherwise.
 
 ## Decisions made so far — veto here if any are wrong
 
+- **A shell is a modifier of one body, kept with the fillets** (2026-11-30,
+  branch `claude/shell`; docs/plans/shell.md, the owner's *"yes"* and
+  *nothing is consumed*). Each vetoable:
+  - **`shell("e1", 2, ["e1.lid"])`** — the body first, the wall, then the
+    faces left open; **no faces is a closed hollow** (the kernel builds one;
+    the spec said zero or more). `setOpen("e3", [...])` is the dialog's.
+  - **The record is a `ShellFeature` in `Model.blends`**, the registry of the
+    chain's modifiers, numbered with the features, its one number `size` as a
+    blend's is — so `del`, `hide`, the chain, the organiser's place and a
+    deleted dimension's *unbuilt* needed no second copy. The map's type is
+    the union `ModifierFeature`, and every reader of a blend's edges says
+    what a shell means there.
+  - **Open faces are written names, resolved at every build** through
+    `openFaceNames`: a cap is itself, a wall is every place its line bounds
+    the profile in, and a wall whose line a profile fillet set aside is the
+    shorter line's (`standsFor`). A name no face answers to is said and left
+    out; a shell none of whose faces is left is refused, as a fillet is.
+  - **The inner faces are the outer ones primed** (`e1.base'`, `e1.m0'`,
+    and a fillet's `e3.f0'`), the kernel's own tag copy made a name by
+    `tagOffsets`; **the rim an open face leaves keeps that face's name**.
+  - **The kernel's answer is checked**: a wall thicker than the body comes
+    back from SMLib as a non-manifold shape of no volume and no error, so
+    the evaluator refuses it in words and the body stands as it was, said
+    (*not built* on the row). A wall tangent to a rounded profile corner is
+    refused with what to do (filed below).
+  - **The organiser's chain sign is ⊚** (`e1 ⊚e2`), beside ⌒ and ⌔; the
+    row says *shell*; its menu header names the open faces or *closed*. The
+    spec's `e1 ∘ s1` was a guess at a grammar the organiser has not got.
+  - **The shell tool is on the modify button after chamfer**: a face
+    pressed opens it (again, closes it), an edge pressed picks the body
+    closed; in the preview an inner face is its outer face (the floor seen
+    through the open lid opens the base); the wall is the panel's field, with
+    no label to drag (filed below). `edit shell` is the same dialog on a
+    record.
+  - **The glyph reads `t2`.** `programOf`'s `shells` field is `unbegun`.
+  - **Pictures 569–576**, four a hand.
+
 - **The walkthrough gate runs before anything else; a cap's datum stands
   still; the page keeps a body's answer while the kernel keeps its chain**
   (2026-11-26, branch `claude/walkthrough-gate`, bugs 85 and 86;
@@ -97,7 +134,7 @@ otherwise.
     rounds (240 iterations in all, what a stuck solve was measured creeping
     for; nothing settling took more than eighteen).
   - **A cut with no base is no body**: left out and said, listed in
-    `programOf`'s `shells`, its faces not drawn — **outline only**, the
+    `programOf`'s `unbegun` (was `shells`, renamed when the shell feature arrived), its faces not drawn — **outline only**, the
     geometry it is. Not a tinted shell: the shell is what read as a boss,
     whatever its ink.
   - **A refused feature's row says *not built***, the word alone in the
@@ -3276,7 +3313,7 @@ are flagged as such.
   `extrude(at([36, 0, 10]), -10, …)`, or a `region` that takes a point —
   would make every recipe plain commands and give a person at the command
   line what the finger has. Decide the spelling first.
-- [ ] **`shell` has no command** (2026-11-26, the oracle's case 11 not
+- [x] **`shell` has no command** (2026-11-26, the oracle's case 11 not
   built). `SolidKernel.shell(s, open, thickness)` exists and nothing in
   `operations.ts`, the modules or `programOf` reaches it: a shell is not a
   feature the app can make, so the spec's `shell` case has no recipe. When
@@ -3285,6 +3322,43 @@ are flagged as such.
   cavity with the rim counted: for the plate shelled 2 inward with the lid
   open, V = abc − (a − 2t)(b − 2t)(c − t), A = outside less the lid's face
   plus the cavity's five faces plus the rim.
+  **Built** (2026-11-30, branch `claude/shell`, docs/plans/shell.md):
+  `shell("e1", 2, ["e1.lid"])` and `setOpen`, a `ShellFeature` in
+  `Model.blends` beside the fillets, its wall the dimension
+  `shellThickness`; a `shell` step of the kernel's program; the shell tool
+  on the modify button and its `edit shell` dialog; the oracle's `shell`
+  case (volume and area exact to roundoff, 11 faces). What it found, filed
+  below: the kernel will not leave a wall open where it runs into a rounded
+  profile corner; its checker flags the offset of an extruded arc's wall.
+- [ ] **SMLib will not leave a face open where it runs smoothly into a
+  rounded face beside it** (2026-11-30, measured in test/shell.test.ts): the
+  plate's corner rounded by the profile's fillet, the wall tangent to the
+  arc's wall asked open — `SmApiShellBrepFull` fails with status 1001 at
+  every thickness, with the arc's wall open too, and rounding the corner
+  after the shell goes through the profile's own fillet (a fillet is one
+  thing) so there is no kernel route round it. The evaluator says so in
+  words (*open another face, or leave that corner square*); the lid and a
+  wall away from the corner open fine. A kernel limitation, kept and
+  tested, as the fillet-into-fillet one is. Worth a look at the kernel's
+  options (`SmApiShellBrepFull`'s flags are TRUE, TRUE, FALSE in
+  scripts/solids/glue.cpp) before calling it a wall the app cannot open.
+- [ ] **The kernel's consistency check flags a shell of a body with a
+  rounded profile corner** (2026-11-30, test/shell.test.ts): manifold, the
+  volume the rounded-rectangle closed form to 1e-9, and `validity.failures`
+  1 (lid open) or 2 (a wall open, or closed) — none for a plain tray, none
+  when the round is a kernel fillet's face shelled over. The flag is on the
+  offset of the *extruded arc's* B-spline wall. The app reads `manifold`
+  and never `failures` (only the oracle asserts it, and its shell case is
+  the plain tray), so nothing refuses or draws wrong; what the check means
+  is not understood. Read `sm_validity` in glue.cpp against SMLib's check
+  report before the oracle gets a rounded-plate shell case.
+- [ ] **A shell's wall has no label to drag on the drawing** (2026-11-30,
+  docs/plans/shell.md, As built ⚠): the round tool's R label sits on the
+  face the fillet made; a shell's wall is seen only at the rim an open face
+  leaves, and a closed hollow shows nothing of it. The thickness is the
+  options panel's field, and the glyph `t2` is drawn on the first open
+  face's rim (or the body's first face). If the owner wants the drag, the
+  rim is where the handle goes; a closed hollow would have none.
 - [ ] **The oracle's next steps** (filed, not built; docs/plans/oracle.md):
   a surface-distance check of the kernel's tessellation against a
   reference mesh of each part; FreeCAD (OCCT) as a second kernel on the

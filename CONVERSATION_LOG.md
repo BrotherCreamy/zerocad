@@ -10,6 +10,83 @@ For the itemized technical state see `STATUS.md`, for what's next see
 `CHANGELOG.md`, and for the project pitch see `README.md`.
 
 
+## 2026-11-30 — shell: a modifier kept with the fillets, and a kernel that answers garbage rather than refusing
+
+The shell (docs/plans/shell.md) built from the owner's one-word *yes*.
+Four decisions worth the reasoning, and two things the kernel did that the
+spec could not have known.
+
+**The record lives in `Model.blends`, not a registry of its own.** The
+fillet's registry was named for what it held, and the first instinct was a
+`Model.shells` beside it. Counting what reads `blends` decided it:
+`chainsOf` merges the modifiers into the chain by number, `del` cascades a
+modifier with its dimension, `hide` suppresses it, `deleteRelation` marks it
+unbuilt, the organiser puts its row among the features, `claimName("e")`
+numbers it — every one of those is one function over one map, and a second
+map would have been a second copy of each, to be kept in step by nothing but
+a test. So the map's type is a union, `ModifierFeature`, and the price is
+paid where it belongs: `tsc` refused every reader of a blend's `edges` until
+it said what a shell means there (`remapBlends` skips it, the edge pick's
+"rounded by" lists blends alone, the blend dialog does not open on it). The
+one number is called `size` in both records; a `thickness` field would have
+read better and cost a second branch in `dimensionOf`, `deleteRelation` and
+`blendsNaming` for nothing.
+
+**Open faces resolve through `standsFor` as well as `faceKernelNames`.**
+The spec asked for the wall to be *resolved lazily as `fdist`'s faces are*,
+and `fdist`'s lazy reader (`heldSource`) falls back to *the plane that line
+would sweep* when the line has left the profile — right for an equation,
+wrong for a face the kernel has to find by name. A profile fillet sets its
+two lines aside as construction and puts shorter lines in their places
+(fillets-one-thing), so after rounding the corner the wall `e1:l2` is a wall
+of no member, and the first test of it came back with the kernel told to
+open nothing. `standsFor` is the operation layer's own answer to *what stands
+for a line set aside* (it is how `extrude("l1")` still works after the
+corner is cut), so the shell's resolution asks it first. The measured proof is
+in test/shell.test.ts: the third wall opened, the first corner rounded, the
+wall's place moves from 2 to 0 and the tray is built with that wall open to
+1e-9 of the rounded-rectangle closed form. Where it lives: `openFaceNames` in
+operations.ts, not solidref.ts — solidref is another worker's this week, and
+the stand-in rule is an operation's anyway.
+
+**The kernel's answer is checked, because SMLib does not refuse a wall
+thicker than the body.** Asked for a wall of 12 in a plate of 10 it hands
+back a shape with the plate's six faces, not manifold, volume 0, status
+success. Drawn, that would have been the plate vanishing with nothing in the
+log — bug 83's family. So the evaluator refuses what is not a closed solid
+with a volume less than the body's, in words, and `bodies.ts`'s rule for a
+refused blend (left out, the rest stands, *not built* on the row) covers a
+shell too. The refusal's wording was wrong once already: a fillet of radius 1
+under a wall of 2 fails the same way, and *thicker than the body allows*
+alone would have sent the owner looking at the wrong number.
+
+**A wall tangent to a rounded corner cannot be the open one — kept as a
+kernel limitation, like the fillet-into-fillet one.** Status 1001 at every
+thickness, with the arc's wall open as well, and the obvious way round —
+shell first, round the vertical edge after — is closed by *a fillet is one
+thing*: `fillet("e1", ["e1.m0|e1.m1"], 3)` is the profile's own corner cut,
+regenerated under the shell, and the kernel is asked the same question
+again. Tried and measured rather than guessed; refused with *open another
+face, or leave that corner square*; filed with a pointer at
+`SmApiShellBrepFull`'s three flags.
+
+**Rejected: a drag handle for the wall.** The round tool's R label sits on
+the face the fillet made and drags along its normal. A shell's wall has no
+such face: a closed hollow shows nothing of it, and an open one shows it only
+at the rim. The spec said *typed or the tool's default*; the panel's field is
+that, and the handle is filed as a question rather than invented.
+
+**Rejected: a `Model.shells` registry; a `thickness` field; an own
+`edit`-dialog base class shared with the blend tool** (the two dialogs pick
+different things — edges by chain, faces by press — and the shared part is
+`FeatureTool`, which both already extend).
+
+**Not understood, filed:** SMLib's consistency check reports one or two
+failures on the offset of an *extruded* arc's B-spline wall, while the same
+body is manifold and its volume exact, and the offset of a kernel fillet's
+face passes clean. The app reads `manifold` only; the oracle's shell case is
+the plain tray, so nothing asserts it away and nothing hides it.
+
 ## 2026-11-30 — the cap's datum: the conflict the honest normal cannot see is not a units fault
 
 The owner, asked whether the bar at which a cut's cap reads as turned
@@ -96,7 +173,6 @@ infimum is attained. Asked of the owner.
 
 **Nothing in `src/` changed** but a comment on `extrudeNormal` pointing
 here. The gate was run all the same, and is recorded in the CHANGELOG.
-
 
 ## 2026-11-26 — the oracle of parts: recipes are command lines, not journals
 

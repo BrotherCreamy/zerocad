@@ -216,7 +216,7 @@ test("empty canvas arms the tools, and every tool name it types is registered", 
     // The sketch's edits join modify after the fillet (docs/plans/sketch-edit.md).
     // The spline joins the ellipse, so the curves group has a heading (docs/plans/spline.md).
     "Point", "Line", "Shapes", "Rectangle", "Polygon", "Slot", "Region", "Circle", "Arc", "Curves", "Ellipse", "Spline", "Modify", "Trim", "Fillet",
-    "Bevel", "Extend", "Offset", "Mirror", "Pattern", "Round", "Chamfer", "Frame",
+    "Bevel", "Extend", "Offset", "Mirror", "Pattern", "Round", "Chamfer", "Shell", "Frame",
   ]);
   // A typo in the table would be a menu item that throws when chosen, and
   // nothing else would catch it.

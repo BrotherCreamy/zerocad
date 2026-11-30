@@ -24,7 +24,7 @@
 // docked, hidden from the app menu's Panes and sized by the interface size
 // without either knowing it exists.
 
-import { isBlendFeature, type BlendFeature, type FeatureEntry, type Model } from "./model.ts";
+import { isBlendFeature, type FeatureEntry, type Model, type ModifierFeature } from "./model.ts";
 import { describeSurface, surfaceChains, surfaceDetail, surfaceNameOf } from "./surfaces.ts";
 import { endRelation, memberName } from "./model.ts";
 import { regionText } from "./operations.ts";
@@ -212,9 +212,9 @@ export function organiserSections(model: Model, selection: readonly string[] = [
       open: null, openCommand: null, ...(short && !why ? { fix: short } : {}), ...(why ? { warn: why } : {}),
     };
   });
-  // Fillets and chamfers are features too (docs/plans/solid-fillets.md), each
-  // after the sweeps made before it: a row with its eye — hiding one leaves it
-  // out of its body — and Edit and Delete on its menu.
+  // Fillets, chamfers and shells are features too (docs/plans/solid-fillets.md,
+  // shell.md), each after the sweeps made before it: a row with its eye —
+  // hiding one leaves it out of its body — and Edit and Delete on its menu.
   for (const b of model.blends.values()) {
     const eye = eyeOf(model, b.owns, model.hidden.has(b.name));
     const why = b.unbuilt === undefined ? refusals.get(b.name) : undefined;
@@ -233,8 +233,8 @@ export function organiserSections(model: Model, selection: readonly string[] = [
   // is the rest of the chain, each feature signed by what it does — +e3 −e2
   // after the name e1 (a phone's narrow pane cut "e1 e1 +e3 −e2" to "e…").
   const sign: Record<string, string> = { add: "+", cut: "−", intersect: "∩", new: "" };
-  // A fillet signed ⌒ and a chamfer ⌔ in the chain, where they fall in it.
-  const stepSign = (f: FeatureEntry | BlendFeature) => (isBlendFeature(f) ? (f.kind === "fillet" ? "⌒" : "⌔") : sign[modeOf(f)]);
+  // A fillet signed ⌒, a chamfer ⌔ and a shell ⊚ (a wall round a hollow) in the chain, where they fall in it.
+  const stepSign = (f: FeatureEntry | ModifierFeature) => (isBlendFeature(f) ? (f.kind === "fillet" ? "⌒" : "⌔") : f.kind === "shell" ? "⊚" : sign[modeOf(f)]);
   const bodies: OrganiserRow[] = chainsOf(model, { hidden: true }).bodies.map((c) => {
     const first = c.features[0];
     const members = c.steps.flatMap((f) => f.owns);
@@ -427,6 +427,7 @@ export function rowMenu(model: Model, name: string, selection: readonly string[]
     return {
       header: (f.kind === "fillet" || f.kind === "chamfer"
         ? `${name}  ${f.kind} of ${f.edges.length} edge${f.edges.length === 1 ? "" : "s"} of ${f.into}`
+        : f.kind === "shell" ? `${name}  shell of ${f.into}, ${f.open.length ? `open ${f.open.join(" ")}` : "closed"}`
         : short && !why ? short.summary.replace(" — tap to take the far side again", "") : `${name}  ${f.kind}, ${f.owns.length} made${reference ? "  ·  construction" : ""}`)
         + (why ? `  ·  not built: ${why}` : ""),
       items: [
