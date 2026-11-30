@@ -9,6 +9,10 @@ decisions.
 
 ## 2026-11-30 — no threshold decides whether a body has turned: measured to its end, and the datum kept
 
+*Checked after the merge (`46f8b55`, merged from PR #103 after review):
+typecheck 0; unit 2192/2192; kernel 11/11; the walkthrough 6/6. Mirrored
+clean.*
+
 *Gate on the branch (`claude/honest-cap`, from `origin/claude/resume-tasks-o7q02e`
 at `7807490`): typecheck 0; unit 2192/2192 in 95 s; kernel 11/11;
 `npm run gate:walkthrough` 6/6 in 113 s, first; then `flatprofile`,
