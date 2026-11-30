@@ -484,6 +484,8 @@ export interface Profile {
   frame: string;
   loops: ProfileMember[][];
   crossings?: Map<string, number[]>;
+  /** Where the face was pressed, in the world, when a press found it: what the region made for the feature remembers (`RegionStep.at`). */
+  at?: number[];
 }
 
 /**
@@ -596,11 +598,22 @@ export function extrude(model: Model, member: string, ...rest: unknown[]): strin
   }
   checkMember(model, member, "extrude");
   checkOptions(model, options, "extrude");
-  const profile = loops != null ? givenProfile(model, member, frame, loops, EXTRUDE) : foundProfile(model, member, frame ?? null, EXTRUDE);
+  const found = loops != null ? givenProfile(model, member, frame, loops, EXTRUDE) : foundProfile(model, member, frame ?? null, EXTRUDE);
+  const { profile, options: opts } = pressedOff(options, found);
   // A replay of a file from before regions: persist.ts gives the feature its
   // region in entries of its own, so the entry builds the feature and no more.
-  if (!model.journalling) return extruded(model, member, d, profile, x, options, null);
-  return onNewRegion(model, profile, member, (r) => extruded(model, r, d, profile, x, options, r));
+  if (!model.journalling) return extruded(model, member, d, profile, x, opts, null);
+  return onNewRegion(model, profile, member, (r) => extruded(model, r, d, profile, x, opts, r));
+}
+
+/**
+ * A feature call's options with the press's point taken off and put on the
+ * profile, for the region made on the way (`onNewRegion`): the feature's own
+ * entry never carries it.
+ */
+function pressedOff(options: FeatureOptions, profile: Profile): { options: FeatureOptions; profile: Profile } {
+  const { pressed, ...rest } = options;
+  return { options: rest, profile: pressed ? { ...profile, at: pressed } : profile };
 }
 
 /**
@@ -658,6 +671,13 @@ export interface FeatureOptions {
   face?: string;
   /** Up to a face only the kernel knows: the point it was picked at, which is where the lid is placed. Never journalled. */
   at?: number[];
+  /**
+   * Where the profile's face was pressed, in the world — what a feature tool's
+   * press types beside the loops it names, so the region made for the call
+   * remembers it (`RegionStep.at`; docs/plans/pull-and-press.md). Never in
+   * the feature's own entry: the `region` entry ahead of it carries the point.
+   */
+  pressed?: number[];
 }
 
 /** What a through-all or up-to-face end resolved to: a point held, a depth placed at, or nothing met. */
@@ -678,12 +698,14 @@ export function peelOptions(rest: readonly unknown[], op: string, positional: nu
   }
   if (at !== end - 1) throw new Error(`${op}'s options — { mode: "cut" } — come last`);
   const raw = rest[at] as Record<string, unknown>;
-  const keys = op === "extrude" ? ["mode", "into", "end", "face", "to", "at"] : ["mode", "into"];
-  const said = op === "extrude" ? ["mode", "into", "end", "face"] : keys;
+  const keys = op === "extrude" ? ["mode", "into", "end", "face", "to", "at", "pressed"] : ["mode", "into", "pressed"];
+  const said = op === "extrude" ? ["mode", "into", "end", "face"] : ["mode", "into"];
   for (const k of Object.keys(raw)) {
     if (!keys.includes(k)) throw new Error(`${op} has no option ${JSON.stringify(k)} — its options are { ${said.join(", ")} }`);
   }
   const options: FeatureOptions = {};
+  // The press's point rides with the call to the region made for it, and no further (`onNewRegion`).
+  if (raw.pressed !== undefined && raw.pressed !== null) options.pressed = givenPoint(raw.pressed, `${op}'s pressed`);
   if (raw.mode !== undefined && raw.mode !== null) {
     if (typeof raw.mode !== "string" || !(FEATURE_MODES as readonly string[]).includes(raw.mode)) {
       throw new Error(`${op}'s mode is one of ${FEATURE_MODES.map((m) => JSON.stringify(m)).join(", ")} — not ${JSON.stringify(raw.mode)}`);
@@ -828,7 +850,9 @@ function expansionArgs(x: Expansion, op: "extrude" | "revolve"): number[] {
  * The extrude tool's door: the region it found under a click, crossings and
  * all, extruded — and journalled exactly as a typed call is.
  */
-export function extrudeProfile(model: Model, profile: Profile, depth?: number | null, options: FeatureOptions = {}): string {
+export function extrudeProfile(model: Model, profile: Profile, depth?: number | null, given: FeatureOptions = {}): string {
+  const { profile: pressed, options } = pressedOff(given, profile);
+  profile = pressed;
   if (model.dim !== 3) throw new Error("extrude needs a 3D model — a 2D drawing has no direction out of its plane");
   checkOptions(model, options, "extrude");
   const d = extrudeDepth(depth);
@@ -1891,11 +1915,12 @@ export function revolve(model: Model, member: string, axis: string, ...rest: unk
   refuseEllipse(model, member);
   axisReader(model, axis); // a name that is not an axis says so before anything is looked for
   checkOptions(model, options, "revolve");
-  const profile = loops != null ? givenProfile(model, member, frame, loops, REVOLVE) : foundProfile(model, member, frame ?? null, REVOLVE);
+  const found = loops != null ? givenProfile(model, member, frame, loops, REVOLVE) : foundProfile(model, member, frame ?? null, REVOLVE);
+  const { profile, options: opts } = pressedOff(options, found);
   if (loops == null) checkRevolve(model, profile, axis);
   const turned = isFullTurn(a) ? [] : sweptFrames(model, profile.frame, x, swept);
-  if (!model.journalling) return revolved(model, member, axis, a, profile, x, turned, options, null);
-  return onNewRegion(model, profile, member, (r) => revolved(model, r, axis, a, profile, x, turned, options, r));
+  if (!model.journalling) return revolved(model, member, axis, a, profile, x, turned, opts, null);
+  return onNewRegion(model, profile, member, (r) => revolved(model, r, axis, a, profile, x, turned, opts, r));
 }
 
 /**
@@ -1903,8 +1928,10 @@ export function revolve(model: Model, member: string, axis: string, ...rest: unk
  * geometry exactly as a typed call is (`checkRevolve`), then revolved — so the
  * journal entry is the one a typed call makes.
  */
-export function revolveProfile(model: Model, profile: Profile, axis: string, angle?: number | null, options: FeatureOptions = {}): string {
+export function revolveProfile(model: Model, profile: Profile, axis: string, angle?: number | null, given: FeatureOptions = {}): string {
   if (model.dim !== 3) throw new Error("revolve needs a 3D model — a 2D drawing has nothing to turn out of its plane into");
+  const { profile: pressed, options } = pressedOff(given, profile);
+  profile = pressed;
   const a = revolveAngle(angle);
   axisReader(model, axis);
   checkOptions(model, options, "revolve");
@@ -3611,10 +3638,12 @@ function checkFeatureName(model: Model, feature: unknown, op: string): asserts f
  * beside the region), the shared pieces cancel and the rest are walked into
  * the merged outline (`mergedBoundary`).
  */
-const REGION: ProfileWords = {
+const REGION: ProfileWords & { pointed: (m: string, plane?: string, face?: string[]) => string } = {
   op: "region",
   narrowed: (m) => `region(${JSON.stringify(m)}, "f1")`,
   needsFrame: "a region lies in one plane",
+  /** The call that settles an ambiguous face by a point inside it, with what is known of the plane and the face filled in. */
+  pointed: (m, plane, face) => `region(${JSON.stringify(m)}, ${plane ? JSON.stringify(plane) : '"f1"'}, ${face ? JSON.stringify(face) : "null"}, [x, y, z])`,
 };
 
 /** The symbol a step is written with in a region's row: `rg1 = l1–l4 − c1 + c3`. */
@@ -3685,16 +3714,83 @@ function regionNormal(model: Model, r: RegionEntry): number[] {
 }
 
 /**
+ * Where a face was pressed, in the region's plane — `[u, v]` of `planeAxes`
+ * — from the world point, or null where the plane has collapsed. What a
+ * `region` step journals and keeps (`RegionStep.at`): in the plane's own
+ * coordinates so a face whose plane moves (a lid's, read through the body's
+ * points) keeps its point, and so a replay, which runs on seeds, reads it
+ * without asking where the plane stood.
+ */
+function pressedIn(model: Model, frame: string, world: readonly number[]): number[] | null {
+  const axes = planeAxes(model, frame);
+  if (!axes) return null;
+  const d = sub3(lift3([...world]), axes.origin);
+  return [dot3(d, axes.u), dot3(d, axes.v)];
+}
+
+/**
+ * A step's pressed point back in the world, as the region's plane now stands
+ * — or null where the plane has collapsed or the step has none. On the
+ * plane's own sheet: the region's frame may be a plane the face is only
+ * *parallel* to (a lid over `origin`), and the face may since have moved along
+ * its normal (the depth set deeper), so the caller drops the point onto the
+ * loop it asks about (`loopHolding`'s `onto`).
+ */
+function pressedWorld(model: Model, r: RegionEntry, step: RegionStep): number[] | null {
+  if (!step.at) return null;
+  const axes = planeAxes(model, r.frame);
+  if (!axes) return null;
+  return axes.origin.map((o, i) => o + step.at![0] * axes.u[i] + step.at![1] * axes.v[i]);
+}
+
+/**
+ * Of the loops `mine` of `all`, the innermost holding `world` — or null when
+ * none does. The press's own reading of a face (loops.ts's `loopAround`): the
+ * smallest loop round the finger. With `onto`, the point is first dropped onto
+ * each loop's plane along its normal — for a point kept in a plane the face
+ * is parallel to, among loops that are all parallel to it (`faceLoop`); a
+ * point typed is asked of as it stands.
+ */
+function loopHolding(model: Model, all: Loop[], mine: readonly number[], world: readonly number[], onto = false): number | null {
+  let best: number | null = null;
+  for (const i of mine) {
+    let p = [...world];
+    if (onto) {
+      const { origin, normal } = all[i].plane;
+      const off = dot3(sub3(lift3(p), origin), normal);
+      p = lift3(p).map((c, k) => c - off * normal[k]);
+    }
+    if (!insideLoop(model, all[i], p)) continue;
+    if (best === null || Math.abs(all[i].area) < Math.abs(all[best].area)) best = i;
+  }
+  return best;
+}
+
+/**
  * The loop of `all` a step's face is now: the loops through its member,
  * parallel to the region's plane (and in the plane of its first face, once
- * there is one), and of those the one keeping the most of the face as it was
+ * there is one), and of those **the one holding the point the face was
+ * pressed at**, where the step remembers one (`RegionStep.at`) and a loop
+ * still holds it; else the one keeping the most of the face as it was
  * resolved. Null when there is none — the face is gone. A tie refuses: the
  * region cannot tell which is its face.
+ *
+ * The point first (docs/plans/pull-and-press.md, bug 87): the count takes a
+ * member cut into two portions twice, so the lid minus the owner's lens
+ * (`l5, l6, c1, l6, l7, l8`) kept three of `["l6", "c1"]` where the lens
+ * (`l6, c1`) kept two, and the region a Cut press made on the lens was the
+ * plate around it. The person pressed inside the lens; that is the fact, and
+ * an area or a count is a guess at it.
  */
-function faceLoop(all: Loop[], n: number[], r: RegionEntry, step: RegionStep, base: Loop | null): number | null {
+function faceLoop(model: Model, all: Loop[], n: number[], r: RegionEntry, step: RegionStep, base: Loop | null): number | null {
   const mine = all.map((_, i) => i).filter((i) => parallel(all[i].plane.normal, n)
     && all[i].members.some((m) => m.name === step.member) && (base === null || coplanarLoops(all[i], base)));
   if (mine.length <= 1) return mine[0] ?? null;
+  const at = pressedWorld(model, r, step);
+  if (at) {
+    const held = loopHolding(model, all, mine, at, true);
+    if (held !== null) return held;
+  }
   const was = new Set(step.face.map(memberName));
   const kept = (i: number) => all[i].members.filter((m) => was.has(m.name)).length;
   const most = Math.max(...mine.map(kept));
@@ -3781,14 +3877,14 @@ export function regionValue(model: Model, name: string, all: Loop[] = findLoops(
   // turned off the frame it was found on, both ways (docs/plans/profiles-held.md)
   // — and the later faces in its plane.
   const turned = faceNormalNow(model, chain[0].face);
-  const first = faceLoop(all, regionNormal(model, r), r, chain[0], null) ?? (turned ? faceLoop(all, turned, r, chain[0], null) : null);
+  const first = faceLoop(model, all, regionNormal(model, r), r, chain[0], null) ?? (turned ? faceLoop(model, all, turned, r, chain[0], null) : null);
   if (first === null) {
     throw new Error(`${r.name}'s first face ${loopLabel(chain[0].face)} is gone — "${chain[0].member}" is in no closed loop `
       + `parallel to ${r.frame} now. Close the loop again, or del("${r.name}")`);
   }
   const base = first;
   const n = all[base].plane.normal;
-  const faces: (number | null)[] = [base, ...chain.slice(1).map((step) => faceLoop(all, n, r, step, all[base]))];
+  const faces: (number | null)[] = [base, ...chain.slice(1).map((step) => faceLoop(model, all, n, r, step, all[base]))];
   return { all, faces, ...foldFaces(model, all, chain.map((s) => s.op), faces) };
 }
 
@@ -4111,24 +4207,47 @@ export function regionStepNaming(model: Model, op: Exclude<RegionOp, "region">, 
  * "l4"])` — which a replay is handed and finds nothing from. An operation: it
  * makes structure (a region is a named thing), so it is here and never a
  * relation.
+ *
+ * **A region made by a press remembers where it was pressed**
+ * (docs/plans/pull-and-press.md, bug 87): `at`, a world point inside the face
+ * — what the region tool and a feature tool's press hand over — settles which
+ * loop is meant where the member is in several (the innermost holding it, as
+ * the press read it), and is journalled in the plane's own coordinates,
+ * `region("l6", "origin", ["l6", "c1"], [36, 0])`, for `faceLoop` to prefer
+ * ever after. Typed with the face and no point, several loops are still told
+ * apart by how many of the face's names they keep, as before — and `notes`
+ * says which was taken and that a point would settle it.
  */
-export function region(model: Model, member: string, frame?: string | null, face?: unknown): string {
+export function region(model: Model, member: string, frame?: string | null, face?: unknown, at?: unknown, notes: string[] = []): string {
   if (typeof member === "string") member = standsFor(model, member);
   checkCurve(model, member, "region");
   if (frame != null) model.planeKind(frame);
-  let plane: string, names: string[];
+  let plane: string, names: string[], pressed: number[] | undefined;
   if (face != null && !model.journalling) {
     if (typeof frame !== "string") throw new Error("a region given its face needs the plane it lies in");
     plane = frame;
     names = givenFace(face, member, "region");
+    // A replay: the point as journalled, in the plane's coordinates.
+    pressed = at == null ? undefined : givenPlanePoint(at);
   } else {
+    const world = at == null ? null : givenWorldPoint(model, at);
     const all = findLoops(model);
     let mine = loopsWith(model, all, member, frame ?? null);
+    let counted = false;
+    if (mine.length > 1 && world) {
+      const held = loopHolding(model, all, mine, world);
+      if (held === null) {
+        throw new Error(`"${member}" is in ${mine.length} loops — ${mine.map((i) => describeLoop(all[i], all)).join("; ")} — and none of `
+          + `them holds [${world.join(", ")}]. A region's point lies inside the face meant`);
+      }
+      mine = [held];
+    }
     if (mine.length > 1 && face != null) {
       const was = new Set(givenFace(face, member, "region"));
       const kept = (i: number) => all[i].members.filter((m) => was.has(m.name)).length;
       const most = Math.max(...mine.map(kept));
       mine = mine.filter((i) => kept(i) === most);
+      counted = mine.length === 1;
     }
     if (mine.length === 0) {
       const where = frame == null ? "" : ` parallel to ${frame}`;
@@ -4137,13 +4256,36 @@ export function region(model: Model, member: string, frame?: string | null, face
     }
     if (mine.length > 1) {
       throw new Error(`"${member}" is in ${mine.length} loops — ${mine.map((i) => describeLoop(all[i], all)).join("; ")}. `
-        + `Name the plane (${REGION.narrowed(member)}), name a member only one of them has, or click the face with the region tool`);
+        + `Name the plane (${REGION.narrowed(member)}), name a member only one of them has, give a point inside the face `
+        + `(${REGION.pointed(member)}), or click the face with the region tool`);
     }
     plane = frame ?? orientingPlane(model, all[mine[0]]);
     names = faceNames(all[mine[0]]);
+    pressed = world ? pressedIn(model, plane, world) ?? undefined : undefined;
+    if (counted) {
+      const typed = givenFace(face, member, "region");
+      notes.push(`the face ${loopLabel(typed)} is in several loops; taken: the ${describeLoop(all[mine[0]], all)}, `
+        + `which keeps most of its names. A point inside the face would settle it: ${REGION.pointed(member, plane, typed)}`);
+    }
   }
-  return model.asOperation("region", () => [member, plane, names],
-    () => model.addRegion(plane, { op: "region", member, face: names }).name);
+  return model.asOperation("region", () => (pressed ? [member, plane, names, pressed] : [member, plane, names]),
+    () => model.addRegion(plane, { op: "region", member, face: names, ...(pressed ? { at: pressed } : {}) }).name);
+}
+
+/** A region step's journalled point: two finite numbers in the region's plane. */
+function givenPlanePoint(at: unknown): number[] {
+  if (!Array.isArray(at) || at.length !== 2 || !at.every((c) => typeof c === "number" && Number.isFinite(c))) {
+    throw new Error(`a region's journalled point is [u, v] in its plane — got ${JSON.stringify(at)}`);
+  }
+  return [...at] as number[];
+}
+
+/** A region's point as typed: a world point of the model's dimensions (a 2D point is taken in the drawing's plane). */
+function givenWorldPoint(model: Model, at: unknown): number[] {
+  if (!Array.isArray(at) || (at.length !== model.dim && at.length !== 2) || !at.every((c) => typeof c === "number" && Number.isFinite(c))) {
+    throw new Error(`a region's point is a point inside its face, ${model.dim === 3 ? "[x, y, z]" : "[x, y]"} — got ${JSON.stringify(at)}`);
+  }
+  return [...at] as number[];
 }
 
 /**
@@ -4198,7 +4340,7 @@ export function planRegionStep(model: Model, op: Exclude<RegionOp, "region">, r:
   }
   let at: number;
   if (level.length === 1) at = level[0];
-  else if (face != null) at = faceLoop(all, n, entry, { op, member, face: givenFace(face, member, op) }, base)!;
+  else if (face != null) at = faceLoop(model, all, n, entry, { op, member, face: givenFace(face, member, op) }, base)!;
   else {
     throw new Error(`"${member}" is in ${level.length} loops in ${r}'s plane — ${level.map((i) => describeLoop(all[i], all)).join("; ")}. `
       + "Name a member only one of them has, or click the face with the region tool");
@@ -4354,7 +4496,10 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   const member = loops[0].some((m) => memberName(m) === named) ? named : memberName(loops[0][0]);
   const names = (l: ProfileMember[]) => [...new Set(l.map(memberName))];
   const ops = innerOps(model, loops);
-  const first: RegionStep = { op: "region", member, face: names(loops[0]) };
+  // Where the face was pressed, kept in the region's plane: what tells the
+  // owner's lens from the plate around it ever after (`faceLoop`, bug 87).
+  const pressed = profile.at ? pressedIn(model, profile.frame, profile.at) ?? undefined : undefined;
+  const first: RegionStep = { op: "region", member, face: names(loops[0]), ...(pressed ? { at: pressed } : {}) };
   const entry = model.addRegion(profile.frame, first);
   const rest: RegionStep[] = loops.slice(1).map((l, k) => ({ op: ops[k], member: memberName(l[0]), face: names(l) }));
   entry.steps.push(...rest);
@@ -4366,7 +4511,7 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
     throw e;
   }
   if (model.journalling) {
-    model.journal.splice(at, 0, { op: "region", args: [member, profile.frame, first.face] },
+    model.journal.splice(at, 0, { op: "region", args: pressed ? [member, profile.frame, first.face, pressed] : [member, profile.frame, first.face] },
       ...rest.map((s) => ({ op: s.op, args: [entry.name, s.member, s.face, []] })));
   }
   return out;

@@ -191,9 +191,13 @@ export class RegionTool extends Tool {
         const n = faceNaming(model, hit.loops, hit.index, hit.toward);
         const args: unknown[] = [n.member];
         if (n.frame !== null || n.face !== null) args.push(n.frame);
-        if (n.face !== null) args.push(n.face);
+        // A face named by its members is one several loops share: the point
+        // pressed is what tells them apart, now and whenever the region is
+        // looked for again (docs/plans/pull-and-press.md, bug 87).
+        const at = n.face !== null ? hit.at.map((c) => Number(c.toFixed(6))) : undefined;
+        if (at) args.push(n.face, at);
         line = callText("region", args);
-        direct = () => makeRegion(model, n.member, n.frame, n.face);
+        direct = () => makeRegion(model, n.member, n.frame, n.face, at);
       } else {
         const r = this.held!;
         const n = regionStepNaming(model, d, r, hit.loops, hit.index);

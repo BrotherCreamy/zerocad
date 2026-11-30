@@ -7,6 +7,112 @@ decisions.
 
 ---
 
+## 2026-11-30 — pull and press: a frame holds a circle's radius, and a region remembers where it was pressed (bug 87 fixed)
+
+*Gate on the branch (`claude/pull-and-press`, merged with
+`origin/claude/resume-tasks-o7q02e` at `56c5381` — the shell and the honest
+cap in): typecheck 0; unit 2208/2208 in the chain's run and 2209 with the
+margin's own test added after it (the oracle's fifteen cases among them,
+`box-edge-lens-by-region`'s `known_failure` dropped, every bar unchanged
+with the wall margin in); kernel 11/11; `npm run gate:walkthrough` **6/6
+twice in a row** (120 s each) with the lens step's new assertions (radius
+before and after the nudge to 1e-6, the crossings on the edge and the
+circle, a second Cut press on the plate); flatprofile, cutpaths, throughall
+and shell e2e 20/20. No pictures were taken beyond the gate's own.*
+
+*Before the margin the walkthrough was 5/6, twice: the iPhone lens step red,
+the kernel refusing the boolean from the fifth frame of the finger's nudge
+until the release — the coincident-wall fragility the TODO had carried since
+bug 85, which the held radius moved across the kernel's tolerance. The fix
+is below.*
+
+docs/plans/pull-and-press.md: two decisions of the owner's, one principle —
+*the person's own act decides, not a heuristic.*
+
+- **A circle moves whole under a drag of its centre.** The owner's lens — a
+  circle across the plate's edge, the two crossings held `on` it and on the
+  edge, its radius dimensioned by nothing — grew 18 → 20.6 under the
+  walkthrough's 7-unit nudge, both hands: a drag never resizes a circle
+  (its one governing point is its centre), but the frame's straight step
+  shared the centre's motion between the radius and the crossings. Now
+  **every frame holds every circle's radius** where it began, by a row of a
+  dimension's own weight, and where the hold is fought — the radius still
+  moved past `DRIFT`, so a relation needs it to change — the frame is solved
+  again without the holds, as the collapse rule already does
+  (`Model.solveFrame`). Measured on the lens by twelve engine frames: the
+  radius 18 to 3e-11 (21.46 before), 194 kernel iterations against 191
+  plain — the hold is met exactly and costs nothing — the centre under the
+  hand to 9e-9, the crossings on both; a circle `tan` to the line under the
+  hand with its centre fixed re-solves every frame (108 against 60) and the
+  hand and the radius both end exact (5 → 2). Rejected by measurement: a
+  weak pull at the hand's weight (470 iterations, 7e-6 off, the coupled drag
+  0.127 short of the hand) and a tenth of it (did not hold: 20.16). Circles
+  only: an arc's radius is its ends', which the hand drags.
+- **A radius is a kept size as a length is** (`Model.keptSizes`): every
+  circle's and arc's radius a solve moved joins the list, same probe and
+  finish, no new numbers. A level line crossing a circle, the crossings
+  held on both, `set` 3 further from the centre: the radius 10 → 11.39
+  before, 10 to 1e-11 now, the crossings sliding; a `rad` holds as a `dist`
+  does. The spec's premise — that this alone would fix the lens — did not
+  hold: the drift is the frames' and the release moves nothing, measured
+  first (the spec's *As built*).
+- **Bug 87 fixed: a region made by a press remembers the point pressed.**
+  The Cut tool's press journalled `region("l6", "origin", ["l6", "c1"])`,
+  members only, and `faceLoop` chose the loop keeping most of those names,
+  counting a member cut in two portions twice — the lid minus the lens
+  (5550) over the lens (849) — so a second Cut press anywhere on the plate
+  took the lens's region and cut everything but the lens. Now the point
+  rides with the call (`pressed: [x, y, z]` in a feature tool's typed
+  options when the call names its loops; `Profile.at` on the direct path;
+  the region tool's own press) to the region's first step, journalled in
+  the plane's own coordinates — `region("l6", "origin", ["l6", "c1"], [36,
+  0])` — and `faceLoop` prefers the innermost loop holding it, dropped onto
+  the face's own plane first so a lid over `origin` keeps its point when
+  its depth is set deeper. **Format 25**; a 24 file opens with no point and
+  chooses by the count as before; the owner's v23 lens opens to the same
+  volume. `region(member, frame, face, at)` takes a world point at the
+  command line, so `region("c1", null, null, [36, 0, 10])` names the lens
+  no member alone can; typed with a face and no point, the count decides
+  and the log says which loop was taken and the call that would settle it.
+- **The oracle's `box-edge-lens-by-region` passes**: its recipe types the
+  journal's new spelling with the point, and its `known_failure` is
+  dropped, as the rule says. The bug count stays at eighty-seven; this
+  package fixes one.
+- **Tests.** test/keptsizes.test.ts: the `set`, the lens by frames, the
+  `tan` case. test/regionsops.test.ts: the press and a second press (a new
+  region of the lid minus the lens; the lid raised to 20 keeps its point),
+  the typed note, format 25's round trip and a 24 file. The walkthrough's
+  lens step (the gate) asserts the radius before and after the nudge to
+  1e-6, the crossings on the edge and on the circle to 1e-6, and presses
+  Cut on the plate a second time, 5 deep: the kernel's volume is the plate
+  less the lens less that cut, not the lens prism alone.
+
+Left, each in the spec's *As built* and TODO: a later `subtract`/`add`/
+`intersect` step keeps no point; a face sliding within its plane away from
+its point under a frame its own points do not make (`origin`) falls back to
+the count; `extrude(at([…]), …)` as one command is still open.
+
+- **A cut's tool goes past the wall its profile rides** (`wallMargin`,
+  solids.ts — decided without asking; say so if you want it otherwise). With
+  the radius held, the hand's motion the radius used to absorb went into the
+  free box, the lid's datum plane lagged more at the frame's cap, and the
+  finger's frames left the lens's crossings 1.2–2.2e-6 off the plate's edge
+  where they had been 3–9e-7: the lens's flat wall lies *on* the plate's
+  wall by construction, and the kernel's coincidence window lies between
+  those numbers — it refused the boolean from the fifth frame until the
+  release. So the kernel's tool, and only it, has every straight member of a
+  cut's profile that is or is a portion of an edge of the body it cuts
+  pushed outward by the rule a through cut's end already uses
+  (`throughPast`: a tenth of its length, at least one unit — the lens's
+  chord of 29.93 goes 2.99 past the wall), its neighbours extended to meet
+  it (the lens's arc from 56°–304° to 44°–316°). What it takes beyond the
+  edge is air: the oracle holds all fifteen cases to their bars unchanged,
+  and test/flatprofile.test.ts caught the first attempt pushing the owner's
+  tilted plate's chord *inward* (the kernel's arcs are always
+  counter-clockwise, so the loop's walk is found by endpoints before its
+  outward side is read). The modes' insideness and the far-side walk read
+  the profile as drawn.
+
 ## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
 
 *Checked after the merge (`7098019`, merged from PR #104 after review):

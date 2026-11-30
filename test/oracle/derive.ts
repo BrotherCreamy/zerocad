@@ -158,17 +158,18 @@ export const CASES: Record<string, () => Expected> = {
 
   "box-edge-lens-by-region": () => {
     // The same lens, cut as the journal spells the Cut tool's press — the
-    // region by its face's members, then the extrude of the region — typed.
-    // The same body is meant, so the same numbers; the case is a declared
-    // known failure for bug 87 (the region resolves to the lid minus the
-    // lens) until the fix lands, which drops the declaration.
+    // region by its face's members and the point pressed, then the extrude of
+    // the region — typed. The same body is meant, so the same numbers. This
+    // was bug 87's declared known failure while the journal carried no point
+    // and the region resolved to the lid minus the lens; the press's journal
+    // carries the point now (docs/plans/pull-and-press.md), and the
+    // declaration is dropped as the rule says.
     const r = 18, cx = 30, d = PLATE.a / 2 - cx;
     const same = lens("inside", r, cx, -d);
     return {
       ...same,
       derivation: `${same.derivation} The same lens as box-edge-lens, cut by the journal's own spelling: `
-        + `region("l6", "origin", ["l6", "c1"]) then extrude("rg2", …). Known failure: bug 87.`,
-      known_failure: "bug 87: the region resolves to the lid minus the lens, and the cut builds the lens prism alone",
+        + `region("l6", "origin", ["l6", "c1"], [36, 0, 10]) then extrude("rg2", …) — the point is what tells the lens from the plate round it (bug 87, fixed).`,
     };
   },
 

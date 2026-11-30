@@ -12,7 +12,8 @@ import { Model } from "../src/model.ts";
 import { extrude, revolve, set } from "../src/operations.ts";
 import { open } from "../src/persist.ts";
 import { Bodies, bodyFaces, programOf, type BodyView } from "../src/bodies.ts";
-import { solidsOf } from "../src/solids.ts";
+import { kernelSweep, solidsOf, throughPast } from "../src/solids.ts";
+import { replay } from "./oracle/replay.ts";
 import { SolidsClient } from "../src/solids/client.ts";
 import { Evaluator } from "../src/solids/evaluate.ts";
 import { dot3, cross3 } from "../src/vec3.ts";
@@ -271,4 +272,45 @@ test("bug 86: a body cut, undone and cut again the same — or saved, New, and o
   assert.equal(views.length, 1, "the body is back (before: nothing, the kernel having said cached to a page that had forgotten)");
   assert.equal(views[0].result.solid!.volume, was, "the same solid, from the kernel's cache");
   assert.deepEqual(bodies.report().lines, []);
+});
+
+// --- a cut's tool goes past the wall its profile rides (docs/plans/pull-and-press.md) -----------------
+
+test("the owner's lens: the kernel's tool has its chord pushed past the plate's wall by throughPast of its length, the arc extended to meet it; every other reader gets the profile as drawn", async () => {
+  // The lens's flat wall lies on the plate's wall by construction, a boolean
+  // of two coincident faces the kernel refused once a finger's frames left
+  // the crossings 1–2e-6 off the edge (the held radius moved them there from
+  // 3–9e-7). The margin takes air only — the oracle's bars are unchanged.
+  const { model: m } = await replay([
+    "a = pt(-40, -40, 0)", "b = pt(40, -40, 0)", "c = pt(40, 40, 0)", "d = pt(-40, 40, 0)",
+    "fix(a, [-40, -40, 0])", "fix(b, [40, -40, 0])", "fix(c, [40, 40, 0])", "fix(d, [-40, 40, 0])",
+    "ln(a, b)", "ln(b, c)", "ln(c, d)", "ln(d, a)", 'extrude("l1", 10)',
+    "o = pt(30, 0, 10)", 'onplane(o, "e1.lid")', "circ(o, 18)",
+    'cut([36, 0, 10], -10, "through")',
+  ]);
+  const f = m.featureOf("e2", "extrude");
+  const drawn = kernelSweep(m, f).profile.loops[0];
+  const tool = kernelSweep(m, f, { wallMargin: true }).profile.loops[0];
+  assert.equal(drawn.length, 2); assert.equal(tool.length, 2);
+  const [chord, arc] = [drawn.find((x) => x.kind === "line")!, drawn.find((x) => x.kind === "arc")!] as [Extract<typeof drawn[0], { kind: "line" }>, Extract<typeof drawn[0], { kind: "arc" }>];
+  const [chord2, arc2] = [tool.find((x) => x.kind === "line")!, tool.find((x) => x.kind === "arc")!] as [typeof chord, typeof arc];
+  // The chord lies along the wall (local x = 0, the plane's origin being the first crossing) and moves outward by throughPast of its length.
+  const len = Math.hypot(chord.to[0] - chord.from[0], chord.to[1] - chord.from[1]);
+  assert.ok(Math.abs(len - 2 * Math.sqrt(18 * 18 - 10 * 10)) < 1e-6, `the drawn chord's length ${len}`);
+  assert.ok(Math.abs(chord.from[0]) < 1e-9 && Math.abs(chord.to[0]) < 1e-9, "drawn, the chord is on the wall");
+  const past = throughPast(len);
+  assert.ok(Math.abs(past - 0.1 * len) < 1e-12, "a tenth of the chord here, the rule a through cut's end uses");
+  for (const p of [chord2.from, chord2.to]) {
+    assert.ok(Math.abs(p[0] - past) < 1e-9, `the tool's chord ${past} past the wall: ${p}`);
+    assert.ok(Math.abs(Math.hypot(p[0] - arc2.centre[0], p[1] - arc2.centre[1]) - 18) < 1e-9, `its end on the circle: ${p}`);
+  }
+  // The arc was extended to the moved chord, about the same circle, still counter-clockwise from start to end.
+  assert.deepEqual([arc2.centre, arc2.radius], [arc.centre, arc.radius]);
+  assert.ok(arc2.end - arc2.start > arc.end - arc.start, `a longer arc: ${arc2.start}–${arc2.end} from ${arc.start}–${arc.end}`);
+  assert.ok(arc2.end > arc2.start && arc2.end - arc2.start < 360);
+  // As drawn is what everything but the kernel's program reads: the drawn profile is untouched.
+  assert.deepEqual(kernelSweep(m, f).profile.loops[0], drawn);
+  // The plate's own extrude rides no edge of another body: unchanged either way.
+  const plate = m.featureOf("e1", "extrude");
+  assert.deepEqual(kernelSweep(m, plate, { wallMargin: true }).profile, kernelSweep(m, plate).profile);
 });

@@ -67,7 +67,7 @@ import { featureFaces } from "../faces.ts";
 import { sub3, unit3 } from "../vec3.ts";
 import { niceStep } from "../activeplane.ts";
 
-import { DEPTH_OPTION, END_OPTION, FeatureTool, MODE_OPTION, callText, featureOptions, foundRegion, uptoPickAt, type UptoPick } from "./feature.ts";
+import { DEPTH_OPTION, END_OPTION, FeatureTool, MODE_OPTION, callText, featureOptions, foundRegion, pressedOptions, uptoPickAt, type UptoPick } from "./feature.ts";
 import type { FeatureOptions } from "../operations.ts";
 import { RegionSelection, leftOut } from "./selection.ts";
 
@@ -86,25 +86,31 @@ export function extrudeSteps(region: RegionHit, depth: number, typed: boolean, w
     // Inside a named region the click took the region: `extrude("rg1", 10)`.
     const named = namedRegionAt(m, r);
     if (named) return { text: callText("extrude", [named, depth, ...tail]), direct: () => extrude(m, named, depth, ...tail) };
+    // A face named by its loops is one several loops share: the press's point
+    // goes with the call, so the region made for it remembers which was meant
+    // (docs/plans/pull-and-press.md, bug 87). A face a member alone names needs none.
+    const pressed = pressedOptions(r, options);
     const out = leftOut(m, r, without);
     if (out.size) {
       const p = profileOfLoops(m, r.loops, regionOf(r.loops, r.index).filter((i) => !out.has(i)),
         orientingPlane(m, r.loops[r.index], region.toward));
-      if (p.crossings?.size) return { call: () => { extrudeProfile(m, p, depth, options ?? {}); } };
+      if (p.crossings?.size) return { call: () => { extrudeProfile(m, { ...p, at: r.at }, depth, options ?? {}); } };
       const member = memberName(p.loops[0][0]);
       return {
-        text: callText("extrude", [member, depth, p.frame, p.loops, ...tail]),
-        direct: () => extrude(m, member, depth, p.frame, p.loops, ...tail),
+        text: callText("extrude", [member, depth, p.frame, p.loops, ...pressed]),
+        direct: () => extrude(m, member, depth, p.frame, p.loops, ...pressed),
       };
     }
     const n = regionNaming(m, r.loops, r.index, region.toward);
     if (!n) {
-      return { call: () => { extrudeProfile(m, profileOf(m, r.loops, r.index, orientingPlane(m, r.loops[r.index], region.toward)), depth, options ?? {}); } };
+      const p = profileOf(m, r.loops, r.index, orientingPlane(m, r.loops[r.index], region.toward));
+      return { call: () => { extrudeProfile(m, { ...p, at: r.at }, depth, options ?? {}); } };
     }
     const args: unknown[] = [n.member, depth];
     if (n.frame !== null || n.loops !== null) args.push(n.frame);
     if (n.loops !== null) args.push(n.loops);
-    return { text: callText("extrude", [...args, ...tail]), direct: () => extrude(m, n.member, depth, n.frame, n.loops, null, ...tail) };
+    const said = n.loops !== null ? pressed : tail;
+    return { text: callText("extrude", [...args, ...said]), direct: () => extrude(m, n.member, depth, n.frame, n.loops, null, ...said) };
   }];
 }
 

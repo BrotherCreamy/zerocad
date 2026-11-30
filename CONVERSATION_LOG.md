@@ -10,6 +10,115 @@ For the itemized technical state see `STATUS.md`, for what's next see
 `CHANGELOG.md`, and for the project pitch see `README.md`.
 
 
+## 2026-11-30 — pull and press: the frames hold the radius, and a region keeps its point
+
+docs/plans/pull-and-press.md built on `claude/pull-and-press`. The reasoning
+that is not in the diff:
+
+**The spec's mechanism could not have worked, and measuring first said so.**
+The spec put the radius into `keptSizes`' list — same probe and finish, no
+new numbers — on the premise that the drift was a solve's to undo. The
+first thing run was the oracle's lens with its centre pulled as the engine
+pulls it: the radius goes 18 → 19.0 → 20.2 → 21.5 frame by frame, and the
+release's solve does nothing (0 iterations), because every relation already
+holds. `keptSizes` compares against the state before *its* solve, and the
+register says plainly that a frame is not steered. So the radius did join
+the list (a `set` that moves a line across a circle drifted it 10 → 11.39,
+and the list fixes that), but the lens needed the frames to change.
+
+**Three ways to hold a radius in a frame, two rejected by numbers.** A weak
+pull at the hand's own weight (0.12) held the lens to 7e-6 but cost the
+frames 2.5× their iterations (470 against 191 — a weak row under the
+kernel's damping creeps, as solver-cost found), and where a relation needs
+the radius to change (a circle `tan` to the line under the hand, its centre
+fixed) it left the hand half a frame's step short (0.127), which the release
+cannot repair since the hand is gone. A tenth of that weight did not hold at
+all (20.16). What works is a row of a dimension's weight — exact, met for
+nothing where nothing fights it (194 iterations) — and, where the radius
+still moves past `DRIFT`, solving the frame again without the holds from
+where the last frame left it: the collapse rule's shape, already in
+`solveFrame`. The coupled drag pays double (108 against 60) and ends exact
+on both counts.
+
+**Why not carry the pre-drag radius into the release's `keptSizes`.** It is
+exact for the lens and needs no frame work. But after release the hand is
+gone, and the probe tells "owned" from "free" by whether a weak pull moves
+the size: the line a `tan` circle follows is free then, so the probe calls
+the radius free and the finish pulls the line all the way back — the drag
+undone. Only during the frames is the hand present to be weighed against.
+The same reasoning is why lengths are still not held across a gesture: a
+dragged corner's stretch is the hand's own and un-resizing the rectangle at
+release is exactly the register's objection.
+
+**Circles, not arcs, in a frame.** The spec said "a circle's or arc's
+radius". A drag never resizes a circle (its one governing point is the
+centre, `pullTo`), so a radius a frame changes is the step's doing. An arc's
+radius *is* its ends' (`arcends`), and the hand drags an end: holding it
+would fight the hand on every arc drag and pay the second solve each frame.
+Arcs do join `keptSizes`' list for ordinary solves, where the probe decides.
+
+**The point is kept in the plane's coordinates and dropped onto the face.**
+"In the face's own coordinates" was read as `[u, v]` of the region's frame
+(`planeAxes`): two numbers, journalled, so a replay on seeds reads it
+without asking where the plane stood. The first build did exactly that and
+still chose the plate: the frame is `origin` (z = 0) and the lid is parallel
+to it at z = 10, so the rebuilt point was off the loops' plane. The fix —
+drop the point onto each candidate's plane along the shared normal — also
+makes the point follow a lid whose depth is later set deeper. What it does
+not follow: a face sliding within its plane under a frame its own points do
+not make. A frame read through the body's points (a sketch plane on the lid)
+carries the point with the face; `origin` cannot. Documented, tested where
+it holds, left.
+
+**Spellings.** The press's point rides the typed `extrude`/`revolve` as
+`pressed: [x, y, z]` in the options — only when the call names its face by
+its loops, since a face one member names needs none — and is taken off
+before the feature's own entry (`pressedOff`), so the `region` entry ahead
+of it is the only place the point lives. `at` was already taken (the up-to
+face's pick). The `region` command's fourth positional argument is the
+point, a world point when typed, `[u, v]` when journalled, told apart by
+`model.journalling` as the face already is. The typed, point-less `region`
+keeps the count and says in the log which loop it took and the call that
+would settle it — the owner does not care much for the command line, but a
+person who reaches that line should not have to guess.
+
+**The gate went red by finger, and the cut's tool now goes past the wall.**
+The first run's iPhone lens step failed: from the fifth frame of the
+finger's nudge the kernel refused the boolean until the release settled.
+Read after every frame, the crossings were 1–2e-6 off the plate's edge where
+the tip's frames left them 3–9e-7 — the lens's flat wall lies on the plate's
+wall by construction, and the kernel's coincidence window lies between those
+two numbers. Both builds hit the frame's iteration cap (the datum plane's,
+an open TODO item); what the hold changes is that the free box now takes
+the share of the hand's motion the radius used to, so the datum lags more.
+Three ways out were weighed. Dropping the hold where the frame does not
+converge would switch the feature off in exactly the owner's scene. Raising
+the frame's cap does not reach the residual (240 iterations leave 1e-7,
+measured). The margin outward in solids.ts — the fix the TODO had named
+since bug 85 — was first left to the owner as another package's file and a
+decision on its width; the coordinator's answer was to build it with the
+width that exists, `throughPast`'s, since a cut that vanishes for a few
+frames under a finger is the very symptom the owner first reported.
+Softening the gate's "no refusal in the log" was never a way out: that line
+is bug 85's.
+
+**Why the walk is found before the outward side.** The kernel's profile
+members are joined end to end by their endpoints, and an arc is always
+counter-clockwise whichever way the loop runs through it; so the member list
+is not a walk, and a signed area taken from it is meaningless. The first
+attempt took it as one and pushed the owner's tilted plate's chord *inward*
+(flatprofile.test.ts: 42346 where 40704 is right), and counted the slot's
+own sides in `cut-that-splits` as the body's edges. The oracle, with every
+bar unchanged, is the proof the margin removes only air.
+
+**The oracle's recipe was not what the spec remembered.** The spec says the
+by-region case is `cut(...)`; it types the journal's old spelling. The case
+exists to type "the Cut tool's press as the journal spells it", and the
+journal spells it with the point now, so the recipe gained the point and the
+declaration was dropped — the rule's "the fix drops the line". The old
+spelling's behaviour is now a decision (tested in regionsops), not a bug,
+so it is not an oracle case.
+
 ## 2026-11-30 — shell: a modifier kept with the fillets, and a kernel that answers garbage rather than refusing
 
 The shell (docs/plans/shell.md) built from the owner's one-word *yes*.

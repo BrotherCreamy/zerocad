@@ -3241,7 +3241,13 @@ question a browser does — is this the solid the drawing describes? — headles
    the line. Not fixed in that package: counting distinct names leaves a
    three-way tie, and nothing in `faceLoop` can tell the lens from the sliver
    outside the plate without the point that was pressed, which a region
-   does not keep.
+   does not keep. **Fixed** (2026-11-30, docs/plans/pull-and-press.md): a
+   region made by a press remembers the point, in its plane's own
+   coordinates — `region("l6", "origin", ["l6", "c1"], [36, 0])`, format 25 —
+   and `faceLoop` prefers the innermost loop holding it; the oracle's case
+   passes and its `known_failure` is dropped, and the walkthrough's lens step
+   presses Cut on the plate a second time and holds the kernel to the plate
+   less the lens less that cut, not the lens prism alone.
 
 None of these are mathematics. They are all *assembly*. Hence `npm run
 test:e2e`, and hence the expectation that anything touching the app is checked

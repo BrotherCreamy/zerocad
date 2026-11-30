@@ -145,7 +145,10 @@ export function programOf(model: Model, all = false, trial: BlendTrial | null = 
         continue;
       }
       try {
-        const { at, profile, sweep } = kernelSweep(model, sw);
+        // The kernel's tool body, with a cut's edge-riding members pushed past
+        // the wall they lie on (`wallMargin`, solids.ts): the one reader that
+        // meets the coincident faces, and the margin only ever removes air.
+        const { at, profile, sweep } = kernelSweep(model, sw, { wallMargin: true });
         nodes.push({ id: featureId(f.name), op: nodes.length === 0 ? "new" : OPS[modeOf(sw)], sweep, profile, at });
       } catch (e) {
         if (said) skipped.push({ feature: f.name, why: e instanceof Error ? e.message : String(e) });

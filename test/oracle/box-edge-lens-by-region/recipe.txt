@@ -1,8 +1,9 @@
 # The owner's lens as the journal spells the Cut tool's press — the region by its face's
-# members, then the extrude of the region — typed. Bug 87: `region("l6", "origin", ["l6", "c1"])`
-# resolves to the lid minus the lens (the loop keeping most of those names), so the cut takes
-# everything but the lens and what is built is the lens prism. Declared known_failure in
-# expected.json until the fix lands; the suite holds it to failing.
+# members and the point pressed, then the extrude of the region — typed. Bug 87 was this
+# recipe with no point: `region("l6", "origin", ["l6", "c1"])` resolved to the lid minus the
+# lens (the loop keeping most of those names), so the cut took everything but the lens and
+# what was built was the lens prism. A region made by a press remembers the point now
+# (docs/plans/pull-and-press.md), and the press's journal carries it: the fourth argument.
 a = pt(-40, -40, 0)
 b = pt(40, -40, 0)
 c = pt(40, 40, 0)
@@ -19,5 +20,5 @@ extrude("l1", 10)
 o = pt(30, 0, 10)
 fix(o, [30, 0, 10])
 circ(o, 18)
-region("l6", "origin", ["l6", "c1"])
+region("l6", "origin", ["l6", "c1"], [36, 0, 10])
 extrude("rg2", -10, { mode: "cut", end: "through" })

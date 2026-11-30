@@ -301,7 +301,21 @@ export const FORMAT = "neocad-model";
  * with, so an older file replays to exactly the solids it was saved with
  * (`test/explicitregions.test.ts` opens one written by the build before).
  */
-export const VERSION = 24;
+export const VERSION = 25;
+// 25 (docs/plans/pull-and-press.md): **a region made by a press remembers
+// where it was pressed** (bug 87). A `region` entry may carry a fourth
+// argument, the point pressed in the region's own plane — `region("l6",
+// "origin", ["l6", "c1"], [36, 0])` — which `faceLoop` prefers among the loops
+// that share the face's members: the owner's lens and the plate around it
+// both keep `l6` and `c1`, and the count that chose between them took the
+// plate. A face named by a member alone, or typed with its face and no point,
+// is written as before, with three. A 24 build replaying a 25 file would read
+// the fourth argument as nothing — the operation ignored it — and resolve the
+// lens to the plate again, silently: the misreading a version is for.
+//
+// Going the other way **a 24 file opens exactly as it was**: no region in it
+// has a point, and `faceLoop` chooses by the count as that build did
+// (test/regionsops.test.ts opens one and holds it to the same loop).
 // 24 (docs/plans/flat-profile.md): **an extrude holds its profile flat**, by a
 // relation of its own, `e1_flat` — `flat("e1")`, one row per profile point
 // from the fourth on — made beside `e1_perp` by the extrude's expansion and

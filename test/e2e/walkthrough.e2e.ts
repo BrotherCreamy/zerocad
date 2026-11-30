@@ -261,6 +261,8 @@ interface Reading {
   heldOn: Record<string, string[]>;
   pars: [string, string][];
   byKind: Record<string, number>;
+  /** How far the worst point held `on` a circle or a line is off it: the lens's crossings, after a nudge. */
+  crossings: number;
 }
 
 async function read(a: AppContext): Promise<Reading> {
@@ -286,6 +288,15 @@ async function read(a: AppContext): Promise<Reading> {
     }
     const settle = m.problem.solve();
     const solid = views[0]?.result?.solid ?? null;
+    const crossings = Math.max(0, ...[...m.relations.values()].map((r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (r.op === "onCircle") return Math.abs(Math.hypot(...sub(P(r.args[0]), P(m.circular(r.args[1]).center))) - m.radius(r.args[1]));
+      if (r.op === "pointOnLine") {
+        const [a, b] = m.line(r.args[1]).refs.map(P);
+        const d = sub(b, a), w = sub(P(r.args[0]), a), t = dot(w, d) / dot(d, d);
+        return Math.hypot(...sub(w, d.map((x: number) => x * t)));
+      }
+      return 0;
+    }));
     return {
       features: [...m.features.values()].map((f: any) => [f.kind, f.mode ?? null, f.into ?? null]), // eslint-disable-line @typescript-eslint/no-explicit-any
       views: views.map((v: any) => `${v.name}[${v.features.join("+")}]`), // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -300,6 +311,7 @@ async function read(a: AppContext): Promise<Reading> {
       heldOn,
       pars: [...m.relations.values()].filter((r: any) => r.op === "parallel").map((r: any) => [r.args[0], r.args[1]] as [string, string]), // eslint-disable-line @typescript-eslint/no-explicit-any
       byKind,
+      crossings,
     };
   });
 }
@@ -607,8 +619,10 @@ for (const device of ["iPhone", "mouse"] as const) {
       assert.deepEqual([made.views, made.skipped, made.report], [["e1[e1+e2]"], [], []], "built, nothing refused");
       const r = made.radii.c1, d = 40 - made.circles.c1[0];
       assert.ok(d > 0 && d < r, `the circle crosses the edge: centre ${made.circles.c1}, radius ${r}`);
+      assert.ok(Math.abs(r - 18) < 0.5, `drawn 18 up from its centre: ${r}`);
       const segment = r * r * Math.acos(d / r) - d * Math.sqrt(r * r - d * d);
-      const want = 80 * 80 * T - (Math.PI * r * r - segment) * T;
+      const lensArea = Math.PI * r * r - segment;
+      const want = 80 * 80 * T - lensArea * T;
       const volume = await kernelVolume(a, "the lens cut");
       assert.ok(Math.abs(volume - want) / want < 1e-3, `the kernel's notch: ${volume}, the closed form ${want}`);
 
@@ -624,11 +638,44 @@ for (const device of ["iPhone", "mouse"] as const) {
       assert.match(nudged.status, /SOLVED/);
       const slid = Math.hypot(...nudged.circles.c1.map((c, i) => c - made.circles.c1[i]));
       assert.ok(slid > 2, `the circle moved ${slid} (0.02 by finger before)`);
+      // The radius is dimensioned by nothing, so it stays what it was
+      // (docs/plans/pull-and-press.md; the owner: "if there are no other
+      // constraints on the circle, the radius should stay the same"): the
+      // frames hold it, and the crossings slide along the edge and the circle.
+      // It grew 18 → 20.6 over this nudge, both hands, before.
+      assert.ok(Math.abs(nudged.radii.c1 - r) < 1e-6 * r, `the radius after the nudge: ${nudged.radii.c1}, drawn ${r}`);
+      assert.ok(nudged.crossings < 1e-6, `the crossings are on the edge and on the circle to ${nudged.crossings}`);
       await shot(a, `${n.lens}-${device.toLowerCase()}-the-walkthrough-the-lens-nudged`);
       await h.undo();
       const undone = await read(a);
       assert.ok(Math.hypot(...undone.circles.c1.map((c, i) => c - made.circles.c1[i])) < 1e-6, "undo puts the circle back");
+      assert.ok(Math.abs(undone.radii.c1 - r) < 1e-6 * r, `and the radius: ${undone.radii.c1}`);
       assertSettled(undone, "after undo");
+
+      // Bug 87, in the app: a second Cut press on the plate, outside the lens,
+      // took the lens's region — resolved to the lid minus the lens by a count
+      // of the face's names — and cut everything but the lens. A region made
+      // by a press remembers its point now, so the lens is the lens, the plate
+      // round it is in no region, and this press makes a new one of the lid
+      // minus the lens: 5 deep, typed into the depth.
+      await h.flyout("sweep", "cut");
+      await h.click([0, 0, T]);
+      const depth = (await a.page.$('#options input[data-option="depth"]')) ?? (await a.page.$("#options input"));
+      assert.ok(depth, "the depth field");
+      await depth!.fill("5");
+      await a.page.waitForTimeout(300);
+      await a.page.click("#options .oact button.ok");
+      await a.page.waitForTimeout(900);
+      const second = await readBuilt(a, "the second press");
+      const log2 = await a.log();
+      for (const refusal of REFUSALS) assert.ok(!log2.includes(refusal), `the second press: the log says "${refusal}" — ${log2.slice(-400)}`);
+      assert.deepEqual(second.features, [["extrude", null, null], ["extrude", "cut", "e1"], ["extrude", "cut", "e1"]], "a third feature, a cut into the plate");
+      assert.deepEqual([second.views, second.skipped, second.report], [["e1[e1+e2+e3]"], [], []], "built, nothing refused");
+      const after = log2.slice(log0.length);
+      assert.ok(!/extrude\("rg2"/.test(after), `the press did not take the lens's region: ${after.slice(-300)}`);
+      const want2 = want - (80 * 80 - lensArea) * 5;
+      const volume2 = await kernelVolume(a, "the second press");
+      assert.ok(Math.abs(volume2 - want2) / want2 < 1e-3, `the plate less the lens, less 5 of the lid round it: ${volume2}, the closed form ${want2} (the lens prism alone, 8494, before)`);
       assert.deepEqual(a.pageErrors, []);
     } finally {
       await a.close();

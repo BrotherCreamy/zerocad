@@ -25,9 +25,10 @@ import { neocadScope } from "../src/replenv.ts";
 import { fromSaved, open, save, type SavedModel } from "../src/persist.ts";
 import { UndoStack } from "../src/undo.ts";
 import {
-  add, del, extrude, hole, intersect, region, regionArea, regionAtPoint, regionProfile, regionText, revolve, subtract, unhole,
+  add, del, extrude, hole, intersect, region, regionArea, regionAtPoint, regionProfile, regionText, revolve, set, subtract, unhole,
 } from "../src/operations.ts";
 import { findLoops, loopAround } from "../src/loops.ts";
+import { replay } from "./oracle/replay.ts";
 import { featureFaces } from "../src/faces.ts";
 import { organiserSections, rowMenu } from "../src/organiser.ts";
 import { RegionTool } from "../src/tools/regiontool.ts";
@@ -505,6 +506,107 @@ test("the region tool types what a user could have, one line each — and armed 
   assert.deepEqual(armed, [["region", {}, "rg1"]]);
   const held = new RegionTool(toolCtx(m, {}, "rg1").ctx);
   assert.equal(held.held, "rg1");
+});
+
+// --- a region remembers where it was pressed (docs/plans/pull-and-press.md, bug 87) ------------------
+
+/**
+ * The owner's lens: a fixed 80 × 80 plate 10 thick, a circle of radius 18 on
+ * its lid with its centre 10 inside the edge x = 40 and held on the lid. The
+ * Cut tool's press inside the lens is the oracle's `cut([36, 0, 10], …)`.
+ */
+const LENS = [
+  "a = pt(-40, -40, 0)", "b = pt(40, -40, 0)", "c = pt(40, 40, 0)", "d = pt(-40, 40, 0)",
+  "fix(a, [-40, -40, 0])", "fix(b, [40, -40, 0])", "fix(c, [40, 40, 0])", "fix(d, [-40, 40, 0])",
+  "ln(a, b)", "ln(b, c)", "ln(c, d)", "ln(d, a)", 'extrude("l1", 10)',
+  "o = pt(30, 0, 10)", 'onplane(o, "e1.lid")', "circ(o, 18)",
+];
+/** The lens's area inside the plate: the circle less the segment beyond the edge, whose chord is d = 10 from the centre. */
+const LENS_AREA = Math.PI * 18 * 18 - (18 * 18 * Math.acos(10 / 18) - 10 * Math.sqrt(18 * 18 - 10 * 10));
+
+test("bug 87: a Cut press on the lens makes a region that remembers the point, so it is the lens and not the plate round it — and a second press on the plate makes a new region of the lid minus the lens", async () => {
+  await loadKernel();
+  const { model: m } = await replay([...LENS, 'cut([36, 0, 10], -10, "through")']);
+  // What the press journals: the face by its members, as before, and the
+  // point pressed in the plane's own coordinates — the fourth argument.
+  const entry = m.journal.find((j) => j.op === "region" && j.args[0] === "l6");
+  assert.deepEqual(entry?.args, ["l6", "origin", ["l6", "c1"], [36, 0]]);
+  assert.deepEqual(m.regionEntry("rg2").steps[0].at, [36, 0]);
+  // Bug 87: `rg2` was the lid minus the lens — the loop keeping most of
+  // ["l6", "c1"], a member in two portions counted twice — so a point inside
+  // the lens was in no region and every point on the plate round it was in rg2.
+  assert.equal(regionAtPoint(m, [36, 0, 10]), "rg2", "the lens is the region");
+  assert.equal(regionAtPoint(m, [0, 0, 10]), null, "the plate round it is in no region");
+  assert.ok(close(regionArea(m, "rg2"), LENS_AREA, 1e-6), `the region's area is the lens's: ${regionArea(m, "rg2")} against ${LENS_AREA}`);
+  // The second press, as the tool makes it: on the plate, 5 into it. It used
+  // to take rg2 and cut everything but the lens.
+  await replay(["cut([0, 0, 10], -5)"], m);
+  assert.equal(m.regions.size, 3, "a new region, not the lens's");
+  assert.equal(regionAtPoint(m, [0, 0, 10]), "rg3");
+  assert.ok(close(regionArea(m, "rg3"), 80 * 80 - LENS_AREA, 1e-6), `the lid minus the lens: ${regionArea(m, "rg3")}`);
+  assert.equal(regionAtPoint(m, [36, 0, 10]), "rg2", "and the lens is still its own");
+  assert.deepEqual([...m.features.values()].map((f) => [f.kind, f.mode ?? null]), [["extrude", null], ["extrude", "cut"], ["extrude", "cut"]]);
+  // Deeper: the lid rises with the depth and the lens with it (its centre is
+  // held on the lid). The point is kept in the plane the region's frame names,
+  // `origin`, which the lid is only parallel to, and dropped onto the face's
+  // own plane when it is asked about — so it follows the face along its normal.
+  set(m, `${m.featureOf("e1", "extrude").depth}.value`, 20);
+  assert.equal(m.solve().solved, true);
+  const centre = m.circular("c1").center;
+  assert.ok(close(m.coords(centre)[2], 20, 1e-6), `the centre on the lid at 20: ${m.coords(centre)}`);
+  assert.equal(regionAtPoint(m, [36, 0, 20]), "rg2", "the point follows the face along its normal");
+  assert.equal(regionAtPoint(m, [0, 0, 20]), "rg3");
+});
+
+test("typed with its face and no point, a region keeps today's choice among the loops — and the log says which was taken and that a point would settle it; typed with a point, the point settles it", async () => {
+  await loadKernel();
+  const log: string[] = [];
+  const m = new Model(3);
+  const repl = new Repl(neocadScope({ model: m, log: (s: string) => { log.push(s); } }));
+  const say = async (line: string) => { const r = await repl.eval(line); assert.ok(r.ok, `${line}: ${r.error?.message}`); return r; };
+  for (const line of LENS) await say(line);
+  // The journal's old spelling of the press: the oracle's `box-edge-lens-by-region` before the fix.
+  await say('region("l6", "origin", ["l6", "c1"])');
+  assert.ok(close(regionArea(m, "rg2"), 80 * 80 - LENS_AREA, 1e-6), "the count's choice stands: the lid minus the lens, as before");
+  const said = log.slice(-2).join("\n");
+  assert.match(said, /^rg2 = /m, "the region's row");
+  assert.match(said, /is in several loops; taken: the loop of .* which keeps most of its names/, said);
+  assert.match(said, /A point inside the face would settle it: region\("l6", "origin", \["l6","c1"\], \[x, y, z\]\)/, said);
+  assert.equal(m.journal.at(-1)?.args.length, 3, "journalled as it was typed: no point");
+  // The point alone names the lens, which no member alone can (every member
+  // of it is a neighbour's too): what the owner's finger has, typed.
+  await say('region("c1", null, null, [36, 0, 10])');
+  assert.ok(close(regionArea(m, "rg3"), LENS_AREA, 1e-6), `the lens, by its point: ${regionArea(m, "rg3")}`);
+  assert.equal(regionAtPoint(m, [36, 0, 10]), "rg3");
+  assert.equal(m.journal.at(-1)?.args.length, 4, "journalled with the point, in the plane's coordinates");
+  assert.equal(m.regionEntry("rg3").steps[0].at?.length, 2);
+  // A point no loop of the member holds refuses, and changes nothing.
+  const bad = await repl.eval('region("c1", null, null, [60, 60, 10])');
+  assert.ok(!bad.ok);
+  assert.match((bad.error as Error).message, /none of them holds \[60, 60, 10\]/);
+  assert.equal(m.regions.size, 3);
+});
+
+test("format 25: a region's point survives save and open; a 24 file, which has none, opens to the loop the count chose, as that build did", async () => {
+  await loadKernel();
+  const { model: m } = await replay([...LENS, 'cut([36, 0, 10], -10, "through")']);
+  const saved = JSON.parse(save(m)) as SavedModel;
+  assert.equal(saved.version, 25);
+  const entry = saved.journal.find((j) => j.op === "region" && j.args[0] === "l6")!;
+  assert.deepEqual(entry.args, ["l6", "origin", ["l6", "c1"], [36, 0]]);
+  const reopened = open(JSON.stringify(saved));
+  assert.deepEqual(reopened.regionEntry("rg2").steps[0].at, [36, 0]);
+  assert.equal(regionAtPoint(reopened, [36, 0, 10]), "rg2");
+  assert.equal(save(reopened), save(m), "and the file is stable");
+  // The same file as a 24 build wrote it: the region in three arguments.
+  const old: SavedModel = { ...saved, version: 24, journal: saved.journal.map((j) => (j.op === "region" ? { op: "region", args: j.args.slice(0, 3) } : j)) };
+  const opened = open(JSON.stringify(old));
+  assert.equal(opened.regionEntry("rg2").steps[0].at, undefined, "no point: the file had none");
+  assert.equal(regionAtPoint(opened, [36, 0, 10]), null, "the count's choice, as that build had it (bug 87)");
+  assert.equal(regionAtPoint(opened, [0, 0, 10]), "rg2");
+  assert.deepEqual(opened.featureOf("e2").loops, m.featureOf("e2").loops, "the body is right either way: a feature carries its own loops");
+  assert.equal(JSON.parse(save(opened)).version, 25, "re-saved as 25, still with no point");
+  assert.equal(JSON.parse(save(opened)).journal.find((j: { op: string; args: unknown[] }) => j.op === "region" && j.args[0] === "l6").args.length, 3);
 });
 
 test("with a solid on the region, a click on a circle under its lid means the circle: read on the region's plane", async () => {

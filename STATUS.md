@@ -241,8 +241,22 @@ etc).
   them 60.133 and 60.828. A block says which lines it reads for direction
   only (`addResidual`'s `turns`), and a solve that changed the length of
   one solves on with those lengths pulled back and released
-  (`Model.keptSizes`) — the rows alone left `perp` at 169. A drag's frame is
-  not steered (3.1% where it was 47%). A sketch is no longer stiffer than
+  (`Model.keptSizes`) — the rows alone left `perp` at 169. **Every circle's
+  and arc's radius the solve moved is a kept size the same way**
+  (docs/plans/pull-and-press.md, 2026-11-30: a line crossing a circle set 3
+  further off left the radius 11.39 of 10; 1e-11 now). A drag's frame is
+  not steered (3.1% where it was 47%) — except that **a frame holds every
+  circle's radius exactly and lets go where a relation fights it**
+  (`solveFrame`; a drag never resizes a circle): the owner's lens grew
+  18 → 21.46 under a nudge of its centre and now moves whole, at no cost in
+  iterations (194 against 191). **A cut's tool goes past the wall its
+  profile rides** (`wallMargin`, solids.ts, the kernel's program only): a
+  straight member that is or is a portion of the cut body's own edge is
+  pushed out by `throughPast` of its length and its neighbours extended, so
+  the lens's flat wall no longer lies on the plate's wall — the boolean the
+  finger's frames made the kernel refuse once the radius was held. The
+  margin removes air only; the oracle's bars are unchanged. A sketch is no
+  longer stiffer than
   a feature's rows by accident of scale, so `set` of a revolve's angle
   seats its end face first (`seatTurned`), as a depth's lid is (bug 75:
   the profile slid 6; on the base 0.2). **A solve that fails is put back**
@@ -545,7 +559,16 @@ etc).
   face"*. A **face** is a closed loop's whole inside, found; a **region**
   (`rg1`, `model.regions`, `RegionEntry`) is its chain: `region("l1")`, then
   `subtract`, `add`, `intersect` (operations.ts), each journalled with its
-  face resolved and what it rebuilt, one undo step. The algebra is of the
+  face resolved and what it rebuilt, one undo step. **A region made by a
+  press remembers where it was pressed** (docs/plans/pull-and-press.md,
+  2026-11-30, bug 87, format 25): `RegionStep.at`, the point in the region's
+  plane's coordinates, the `region` entry's fourth argument, which
+  `faceLoop` prefers among the loops that share the face's members (the
+  owner's lens and the plate round it both keep `l6` and `c1`; the count
+  chose the plate). A feature tool's press carries it as `pressed` in its
+  typed options or on the `Profile`; the region tool's too; and
+  `region("c1", null, null, [36, 0, 10])` at the command line names the
+  lens by its point. A later step has none. The algebra is of the
   cells of the faces a region names (`regionValue`, nested by `within`); a
   face added beside merges into one outline (`mergedBoundary`). **A feature
   takes a region** (`extrude("rg1", 10)`, its record's `region`); a bare face
