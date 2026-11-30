@@ -9,6 +9,11 @@ decisions.
 
 ## 2026-11-30 — pull and press: a frame holds a circle's radius, and a region remembers where it was pressed (bug 87 fixed)
 
+*Checked after the merge (`2102b11`, merged from PR #105 after review):
+typecheck 0; unit 2209/2209; kernel 11/11; the walkthrough, flat-profile,
+cut-paths, through-all and shell browser files 26/26 on a private dev
+server. Mirrored clean.*
+
 *Gate on the branch (`claude/pull-and-press`, merged with
 `origin/claude/resume-tasks-o7q02e` at `56c5381` — the shell and the honest
 cap in): typecheck 0; unit 2208/2208 in the chain's run and 2209 with the
