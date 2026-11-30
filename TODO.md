@@ -33,6 +33,16 @@ otherwise.
 
 ## Decisions made so far — veto here if any are wrong
 
+- **A circle drawn on a face is held on the face's plane and nothing more —
+  decided by the owner (2026-11-30).** Asked whether such a circle should
+  be held inside the face's edges too, which would have let the solver read
+  a cut's direction honestly (docs/plans/honest-cap.md): *"No. The whole
+  point of this exercise is a no assumptions CAD system. No assumptions
+  about user intent."* Pressing on a face gives the system a plane; where
+  the circle may go afterwards is for the person's own relations to say.
+  The cut's fixed direction rule stays as measured, and nothing is added to
+  a circle on the person's behalf.
+
 - **A shell is a modifier of one body, kept with the fillets** (2026-11-30,
   branch `claude/shell`; docs/plans/shell.md, the owner's *"yes"* and
   *nothing is consumed*). Each vetoable:
