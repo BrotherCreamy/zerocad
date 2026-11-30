@@ -395,7 +395,12 @@ test("a dimension against it is a conflict that names the through relation", asy
   // (With the lid's normal a variable of the row this is no conflict: the
   // hole slides 150 along the plate's top and the cut leans half a degree
   // against its par, every row under the offender threshold — measured, and
-  // why the normal stays a datum; the spec's As built.)
+  // why the normal stays a datum; the spec's As built. Measured to its end
+  // 2026-11-30, docs/plans/honest-cap.md: the slide is free and unbounded,
+  // so with an honest normal the residual's infimum is zero and nothing
+  // attains it — seeded at 0.01° and 28,648 along the top, every row is
+  // under 5e-4. No length on any row makes that a conflict; the datum does,
+  // by being a different problem. `test/honestcap.measure.ts` has the tables.)
   const pairs = m.relationOf(f.depth).args.slice(2) as string[];
   // The cut fifteen deep, by a dimension of a person's own — through a plate ten thick.
   const d = dist(m, pairs[0], pairs[1], 15);

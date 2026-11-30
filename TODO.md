@@ -53,6 +53,28 @@ otherwise.
     or the face's own plane's — was tried and rejected again: both reopened
     the lean (a `dist` against a through cut SOLVED with the hole slid; a
     boss pulled to a free block's lid taking the block 1.05 of 2.5).
+    **Investigated once more and kept** (2026-11-30, branch
+    `claude/honest-cap`, docs/plans/honest-cap.md, `test/honestcap.measure.ts`):
+    the owner asked for no arbitrary bar, so the honest normal was measured
+    to its end. The lean is not a units fault: at the honest solve's stop
+    every row is a length at its own scale (`par` 0.038 at radius 5, the
+    chord's `perp` 0.019 at 15, the through row 3.6e-4) and the hole, 376
+    along the top, violates nothing — no relation holds its place. The lean
+    θ buys the five units the `dist` cannot have through a slide of
+    (15 − 10cosθ)/sinθ along an infinite plane; seeded at 0.01° and a slide
+    of 28,648 and solved, every row is under 5e-4. **The infimum is zero and
+    nothing attains it.** Paying the `par` in the chord (15) still read
+    SOLVED (0.037), in the far vertex's distance (58) CONFLICT (0.065), in
+    the extent (117) CONFLICT (0.11) — the verdict is k times the lean where
+    the damped step stalls, a bar in another coat. So the datum is a
+    different problem (the lid faces the way the sketch does; the through
+    row is −5 whatever the hole does; the minimum is attained), not a patch,
+    and it stays with its bar. The honest column also no longer moves the
+    lens: frames 12 of 12 at the cap either way, the release 5 against 4
+    iterations. For the owner: a point held on a *face* (inside its outline)
+    rather than on its plane would bound the slide and make the honest
+    normal crisp — a relation, not a scale; and the boss on a free block
+    comes 3.3 of 5 with the datum (633 frame iterations) against 1.05 (74).
   - **The page keeps a body's last answer across an empty program it
     answered itself**, one answer per body name, until the kernel is told
     of a program without the body or the Worker is replaced (bug 86).
@@ -3301,7 +3323,13 @@ are flagged as such.
           by lever × bar / chord (0.2 for the lens). Measured only where a
           body turns whole (the up-to-face test's block), which passes; a
           blend between the two readings over `OFFENDING`…`2·OFFENDING` is
-          the smooth form, if a drag ever stutters there.
+          the smooth form, if a drag ever stutters there. **Removing the
+          bar was investigated and stopped** (2026-11-30,
+          docs/plans/honest-cap.md): with the normal an honest column the
+          conflict test is a problem with no minimum (the hole leaves the
+          plate; every row → 0), so the bar cannot be replaced by a length
+          on any row — only by a bound on the hole's place, a relation the
+          owner is asked about. The register entry above has the numbers.
     - [ ] **A lens cut's flat wall lies on the plate's wall by construction**
           — a coincident-face boolean. A frame 1e-4 off made SMLib fail once
           (status 1001) before the fix and never after; the robust answer is

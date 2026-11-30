@@ -7,6 +7,96 @@ decisions.
 
 ---
 
+## 2026-11-30 — no threshold decides whether a body has turned: measured to its end, and the datum kept
+
+*Gate on the branch (`claude/honest-cap`, from `origin/claude/resume-tasks-o7q02e`
+at `7807490`): typecheck 0; unit 2192/2192 in 95 s; kernel 11/11;
+`npm run gate:walkthrough` 6/6 in 113 s, first; then `flatprofile`,
+`cutpaths`, `throughall` and `clickonface` e2e 24/24 in 138 s, against a
+private dev server (`NEOCAD_E2E_URL`). No new pictures: nothing the app
+draws changed. Nothing in `src/` changed but a comment.*
+
+The owner, asked whether the bar at which a cut's cap reads as turned
+(`OFFENDING`, 0.05, bug 85's fix in `extrudeNormal`) should be absolute or
+relative: *"no arbitrary decisions please."* docs/plans/honest-cap.md set
+out to remove the bar — the cap's normal an honest column of every row on
+the cap — by first finding the row that let the register's conflict test
+read SOLVED and paying it in a length of its own, as bug 84 paid the curve
+rows; and said to **stop** if no length did it without a new number. It
+stopped there. The finding is worth more than the change would have been.
+
+- **`test/honestcap.measure.ts`** (new; `node --experimental-strip-types
+  test/honestcap.measure.ts`): the conflict test, bug 85's lens and the
+  boss on a free block, each as built and with the honest normal, built
+  **in the script** — the relation's rows taken out of the problem, one of
+  the script's put in — so it reads the same on either side of any change
+  to `solidref.ts`, and still runs with the datum kept.
+
+### Step 1 — the conflict test (`dist` 15 on a through cut through a plate 10 thick, the circle `par` to the top)
+
+| variant | verdict | iterations | largest row | rows off zero, largest first | hole slid | chord lean | lid point to far vertex | lever × lean |
+|---|---|---|---|---|---|---|---|---|
+| as built: the cap's normal a datum | **CONFLICT**, `d5` against `e2_through`, `e2_perp`, `r8`, `r9` | 29 | 1.4 | `dist` 5.0 at the start; a fight at the stop, put back | 0 | 0° | 58.3 | 0 |
+| A: the chord as Duals of every cap row (honest) | **SOLVED** | 113 | 2.8e-2 | `par(c1,top)` 0.028/0.021/0.015 (paid in the radius, 5); `perp(p9,p10,e2)` 0.014/0.010/0.008 (paid 15); all else ≤ 3.6e-4 | **375.9** | 0.543° | 527.3 | **4.996** |
+| A + `par` paid in the chord (15) | **SOLVED** | 27 | 3.7e-2 | `par` 0.037 and `perp` 0.037, the lean shared | 351.2 | 0.577° | 495.9 | 4.995 |
+| A + `par` paid in the far vertex's distance (58) | **CONFLICT**, `d5` against `e2_perp`, `r8` | 80 | 6.5e-2 | `perp` 0.065 — the lean moved to the row paid least | 327→376 | 0.61° | 467→527 | 4.98 |
+| A + `par` paid in the extent (117) | **CONFLICT**, the same | 73 | 1.1e-1 | `perp` 0.11 | 203→212 | 0.9° | 311→323 | 4.96 |
+
+"Lever × lean" is D·sin θ, how far the leaning lid plane stands from a
+square lid's at the far vertex: **5.0 in every honest run** — the five the
+`dist` cannot have. **No row lied**: at the honest stop the `par` says the
+rim is 0.038 off the plate at radius 5 and it is; the `perp` says the chord's
+end is 0.019 off square at 15 and it is; the through row is met; and the
+hole 376 along the top violates nothing, because nothing holds its place —
+its centre is `onplane` an infinite plane. Paying the `par` more moves the
+lean to the row paid least, and the verdict is k × the lean where the
+damped step stalls (the kernel's eight λ-raises; damping λ·(1 + diag), the
+slide's diagonal sin²θ ≈ 1e-4): SOLVED at 15, CONFLICT at 58 and 117, the
+line between 20 and 50. A bar in another coat.
+
+### The valley, walked by hand (honest): the hole seeded D = (15 − 10cosθ)/sinθ along the top, the cut leaning θ onto the far corner
+
+| θ seeded | D seeded | verdict | iterations | largest row after | θ after | D after |
+|---|---|---|---|---|---|---|
+| 2° | 143 | SOLVED | 60 | 3.4e-2 | 0.627° | 458 |
+| 0.5° | 573 | SOLVED | 60 | 2.3e-2 | 0.451° | 635 |
+| 0.2° | 1,432 | SOLVED | 12 | 1.0e-2 | 0.200° | 1,432 |
+| 0.05° | 5,730 | SOLVED | 9 | 2.5e-3 | 0.050° | 5,730 |
+| 0.01° | 28,648 | SOLVED | 14 | 5.1e-4 | 0.010° | 28,648 |
+
+**The infimum of the residual is zero and nothing attains it.** With an
+honest normal the dimension against a through cut is not a conflict of the
+relations; it is a drawing that comes arbitrarily close to meeting them by
+leaving the plate. No length on any row makes that a conflict, and a
+detector for a valley to infinity is a new number. The datum is a
+different problem — the lid faces the way the sketch does, the through row
+is −5 whatever the hole does, the minimum is attained — and that, not a
+patch over a units fault, is why it names the conflict in 29 iterations.
+
+### The other two scenes, as built against honest
+
+| | as built (the datum within `OFFENDING`) | A: honest |
+|---|---|---|
+| bug 85's lens, headless, 12 frames of 0.5 then the release | 12 of 12 frames at the cap (1.9e-5–2.1e-4); release 5 iterations to 1.1e-10; a further solve 0 | 12 of 12 (1.9e-5–2.2e-4); 4 to 5.3e-10; 0 |
+| the same, 12 frames of 6 | 8 of 12 at the cap; 22 to 2.1e-10 | 8 of 12; 20 to 2.6e-10 |
+| the boss pulled up 5 on a free block: the block's lid rose | **3.31**, tilted 3.18°, 42.000 tall throughout; 633 frame iterations, release 3 | **1.05**, 2.96°, 42.000; 74 frame iterations, release 0 |
+
+Since bug 85's fix the datum stands still, and the honest column no longer
+changes the lens's frames or release by more than an iteration; the frames
+at the cap are the three-point plane datum's, already filed. The boss is a
+number for the owner: the pseudo-inverse's split of a free body's motion.
+
+- **Decisions**: stopped at step 5; the datum and `OFFENDING` stay as
+  walkthrough-gate.md built them; nothing shipped in their place — not a
+  `par` paid in a chord, a far distance or an extent (each a stall's
+  verdict), not "a stall under the bar is unsolved" (a drag's frames stop
+  that way by design). The register entry (TODO.md, *A cap's normal stays
+  a datum*) carries what was learned; the spec its *As investigated*.
+- **Asked of the owner**: a point held on a *face*, inside its outline,
+  would bound the slide and make the honest normal crisp — a relation, not
+  a scale; and which pull he expects from a boss's lid on a free block,
+  3.3 of 5 or 1.05.
+
 ## 2026-11-26 — the oracle of parts: fourteen parts by command line, measured against answers derived by hand — and bug 87
 
 *Gate on the merged tree (`e295b15`, merged `--no-ff` from PR #102 after
