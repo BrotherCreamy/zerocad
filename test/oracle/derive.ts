@@ -306,6 +306,33 @@ export const CASES: Record<string, () => Expected> = {
         + `B-rep holding two shells — so bodies is 1 here by observation, not by derivation. Symmetric about x = 0: centroid (0, 0, c/2). Analytic, exact.`,
     };
   },
+
+  shell: () => {
+    // The spec's case 11 (docs/plans/oracle.md), built once the app had a
+    // shell (docs/plans/shell.md): the plate hollowed inward to a wall t = 2
+    // with its lid open — a tray. What leaves is the cavity: a box inset t
+    // from each wall and from the base, open at the top, z = t to z = c.
+    const t = 2;
+    const { a, b, c } = PLATE;
+    const [ai, bi, ci] = [a - 2 * t, b - 2 * t, c - t];
+    const cavity: Lump = { volume: -ai * bi * ci, centroid: [0, 0, t + ci / 2] };
+    const body = combine(plate(), cavity);
+    // Outside: the plate's six faces less the lid, which is open. Inside: the
+    // cavity's floor and four walls. The rim: what is left of the lid's plane
+    // between the outer and the inner outline.
+    const outside = plateArea() - a * b;
+    const inside = ai * bi + 2 * (ai + bi) * ci;
+    const rim = a * b - ai * bi;
+    return {
+      volume: body.volume, area: outside + inside + rim, bbox: plateBox(), centroid: body.centroid, faces: 11, bodies: 1,
+      bars: { volume: 1e-12, area: 1e-12, box: 1e-9, centroid: 1e-9 },
+      derivation: `The plate hollowed inward to a wall t = ${t} with its lid open: V = abc − (a − 2t)(b − 2t)(c − t) = ${plate().volume} − ${ai * bi * ci} `
+        + `= ${body.volume}; A = 2(ab + bc + ca) − ab (the lid is open) + (a − 2t)(b − 2t) + 2((a − 2t) + (b − 2t))(c − t) (the cavity's floor and walls) `
+        + `+ ab − (a − 2t)(b − 2t) (the rim) = ${outside} + ${inside} + ${rim} = ${outside + inside + rim}; 11 faces (five outside, the rim, five inside). `
+        + `The cavity is a box centred (0, 0, t + (c − t)/2) = (0, 0, ${t + ci / 2}), so the centroid is (V_plate·(0, 0, c/2) − V_cavity·(0, 0, ${t + ci / 2})) / V `
+        + `= (0, 0, ${body.centroid[2]}). Every face is a plane: analytic, exact to roundoff (measured 2e-16 in volume, 0 in area), so the box's bars.`,
+    };
+  },
 };
 
 /** The lens cases' shared derivation: a circle of radius `r` centred (`cx`, 0) on the lid, the plate's edge at x = a/2, cut through all. */

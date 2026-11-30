@@ -95,6 +95,215 @@ the lens's wall, which lies on the plate's wall by construction. The robust
 fix is the margin outward in solids.ts (the TODO has had it since bug 85),
 a decision for the owner.
 
+## 2026-11-30 — shell: a body hollowed to a wall, faces left open — the operation, the kernel's step, the tool, the oracle's fifteenth case
+
+*Checked after the merge (`7098019`, merged from PR #104 after review):
+typecheck 0; unit 2202/2202; kernel 11/11; the walkthrough, shell,
+toolbar, panels and cut browser files 64/64 on a private dev server.
+Mirrored clean.*
+
+*Gate on the branch (`claude/shell`, from `origin/claude/resume-tasks-o7q02e`
+at `7807490`): typecheck 0; unit 2202/2202 (the oracle's `shell` case and
+`test/shell.test.ts`'s nine among them); kernel 11/11;
+`npm run gate:walkthrough` first, 6/6 in 114 s (the iPhone walkthrough 32 s,
+the mouse's 23 s); the full browser suite 872 tests in 30 minutes with
+nothing else on the box and no dev-server death: 867 passed, the two picture
+skips, and 3 failed — the modify flyout's item list pinned in
+`toolbargroups.e2e.ts` (and the test after it, which arms from that list)
+and the toolbar's button census in `panels.e2e.ts`, each extended for the
+new tool and rerun with `contextmenu.e2e.ts`: 56/56. `shell.e2e.ts` by
+finger 15.4 s and by mouse 12.6 s, three runs.*
+
+The owner, asked whether a shell is wanted (the kernel had one since the
+spike, the app no command): *"yes."* docs/plans/shell.md has the design and
+every deviation; the short form:
+
+- **`shell("e1", 2, ["e1.lid"])`** (operations.ts): the body — any feature
+  of it, as a fillet takes it — the wall, and the faces left open by their
+  written names: a cap `e1.lid`, a wall `e1:l2` by the line it is swept from
+  (a place, `e1.m3`, becomes its line's at the call). **No faces is a closed
+  hollow.** `setOpen("e2", [...])` is the dialog's. Journalled as the two
+  ops, replayed by the solids module, no format change.
+- **A `ShellFeature` in `Model.blends`**, beside the fillets and chamfers —
+  one registry of the chain's modifiers, numbered with the features, in the
+  chain where its number falls, so a cut made after it cuts the hollow body
+  (tested: a hole through the tray takes the floor's thickness only). Its
+  wall is the dimension `shellThickness` (`d`-named, `set` re-runs it, the
+  glyph reads `t2`); `del("e2")` takes the dimension and nothing else — the
+  owner's *nothing is consumed* — and deleting the dimension leaves the
+  record *unbuilt*, said. Hidden, the body is drawn solid.
+- **The kernel's step** (`ShellNode`, src/solids/evaluate.ts): the open
+  faces found by name in this build — through `openFaceNames`, every place
+  a line bounds the profile in, and the shorter line standing for a line a
+  profile fillet set aside (`standsFor`) — a copy shelled, the inner faces
+  named by `tagOffsets` as the outer ones primed (`e1.base'`, `e1.m0'`, a
+  fillet's `e3.f0'`), the rim an open face leaves keeping that face's name.
+  A face that is gone is said (*e2 no longer opens e1.m7 — e1 has no such
+  face now*) and left out; a shell none of whose faces is left is refused.
+- **The kernel's answer is checked.** SMLib, asked for a wall of 12 in a
+  plate of 10, hands back a shape that is not manifold, has no volume and
+  raises no error — drawn, the plate would have vanished with nothing in the
+  log. The evaluator refuses what is not a closed solid of less volume than
+  the body, in words (*a wall of 12 is thicker than the body allows —
+  nothing would be left inside, or a round beside it is smaller than the
+  wall; try a thinner wall*), and the body stands as it was, the row saying
+  *not built*, the reason on hover and in the log (picture 576).
+- **The shell tool**, on the modify button after chamfer: a face pressed
+  picks its body and leaves it open, again closes it, an edge pressed picks
+  the body closed; the preview is the kernel's trial (`BlendTrial` takes a
+  `ShellNode`), drawn in the body's place; in the preview an inner face is
+  its outer face and the rim keeps the face's name. The wall is the options
+  panel's field. ✓ types the one line. `edit shell` (`edit("e2")`, Edit on
+  the row) is the same dialog on a record, ✓ typing `setOpen` and `set`.
+  Guidance through `{tap}`.
+- **The organiser** signs a shell **⊚** in its body's chain (`e1 ⊚e2`),
+  says *shell* on its row, heads its menu `e2  shell of e1, open e1.lid`.
+  `ls()` says `e2  shell of e1, wall d2 = 2, open e1.lid`; `help()` has the
+  paragraph.
+- **The oracle's `shell` case** (test/oracle/shell): the plate hollowed 2
+  with its lid open — V = abc − (a − 2t)(b − 2t)(c − t) = 17792, A = 18432,
+  11 faces, centroid (0, 0, 2.4029) — built and reopened, every measure
+  exact to roundoff (volume 2.3e-16, area 0, box 0, centroid 0), bars the
+  box's. The spec's twelve cases are all built now.
+
+**Measured** (the plate 80 × 80 × 10, wall 2, lid open, Node, the kernel
+warm): `SmApiShellBrepFull` 8.9–9.3 ms (33 ms cold); 11 faces, none
+untagged, none shared; the rim 624 = 6400 − 76², tag `e1.lid`. Lid and one
+wall open 16576; a closed hollow 29344 in 12 faces; a wall of 6 in 10, 45504;
+a wall of 12 in 10, not manifold, volume 0, no error. In the browser the
+preview answers before a finger lifts.
+
+**Two things the kernel does, kept and filed (TODO.md):**
+
+- **A wall tangent to a rounded profile corner cannot be left open**:
+  `SmApiShellBrepFull` fails (status 1001) at every thickness, with the
+  arc's wall open too, and rounding the corner *after* the shell goes
+  through the profile's own fillet (*a fillet is one thing*), so there is no
+  route round it in the app. Refused with what to do — *the kernel cannot
+  leave a face open where it runs smoothly into a rounded face beside it
+  (e1.m4 into e1.m3) — open another face, or leave that corner square* —
+  and pinned in `test/shell.test.ts`, as the fillet-into-fillet refusal is.
+  The lid and a wall away from the corner open fine (measured: the third
+  wall opened, the first corner rounded, the wall's place moves from 2 to 0
+  and the tray is built with that wall open to 1e-9 of the closed form).
+- **SMLib's consistency check flags the offset of an extruded arc's
+  B-spline wall** (1–2 failures while the body is manifold and its volume
+  exact; a kernel fillet's face shelled over passes clean). The app reads
+  `manifold`, never `failures`; not understood, filed.
+
+`programOf`'s `shells` — cuts whose body never began — is `unbegun` now.
+
+Pictures: 569–572 iPhone, 573–576 mouse — the shell previewed with the lid
+open, the shell made, a wall opened by Edit, the shell refused at a wall of
+12. Decisions in TODO.md's register; what was tried and rejected in
+CONVERSATION_LOG.md.
+
+| iPhone 13, by finger | mouse |
+|---|---|
+| ![iPhone: the shell tool armed, the lid tapped — the kernel's preview, a tray with its rim lit, the chip saying ✓ to shell, the thickness 2 in the panel](docs/images/569-iphone-the-shell-previewed.png) | ![Mouse: the same preview, the tray in the plate's place, the shell panel at the top left](docs/images/573-mouse-the-shell-previewed.png) |
+| ![iPhone: the shell made — the tray, the label t2 on its rim, the body row e1 ⊚ 2, the log's e2](docs/images/570-iphone-the-shell.png) | ![Mouse: the tray made, the organiser's body row e1 ⊚e2 and the feature row e2 shell, the log's shell("e1", 2, ["e1.lid"])](docs/images/574-mouse-the-shell.png) |
+| ![iPhone: Edit with the front wall tapped too — the cavity runs out through the front](docs/images/571-iphone-the-shell-a-wall-opened.png) | ![Mouse: the same, the log's setOpen("e2", ["e1.lid","e1:l1"])](docs/images/575-mouse-the-shell-a-wall-opened.png) |
+| ![iPhone: set to a wall of 12 — the plate stands solid, the header says the kernel's refusal in words, the label t12](docs/images/572-iphone-the-shell-refused.png) | ![Mouse: the same refusal, the e2 row reading not built in the warning ink, the whole reason in the log](docs/images/576-mouse-the-shell-refused.png) |
+
+Tests: `test/shell.test.ts`, `test/oracle.test.ts` (`shell`),
+`test/dimensions.test.ts`, `test/e2e/shell.e2e.ts`.
+
+---
+
+## 2026-11-30 — no threshold decides whether a body has turned: measured to its end, and the datum kept
+
+*Checked after the merge (`46f8b55`, merged from PR #103 after review):
+typecheck 0; unit 2192/2192; kernel 11/11; the walkthrough 6/6. Mirrored
+clean.*
+
+*Gate on the branch (`claude/honest-cap`, from `origin/claude/resume-tasks-o7q02e`
+at `7807490`): typecheck 0; unit 2192/2192 in 95 s; kernel 11/11;
+`npm run gate:walkthrough` 6/6 in 113 s, first; then `flatprofile`,
+`cutpaths`, `throughall` and `clickonface` e2e 24/24 in 138 s, against a
+private dev server (`NEOCAD_E2E_URL`). No new pictures: nothing the app
+draws changed. Nothing in `src/` changed but a comment.*
+
+The owner, asked whether the bar at which a cut's cap reads as turned
+(`OFFENDING`, 0.05, bug 85's fix in `extrudeNormal`) should be absolute or
+relative: *"no arbitrary decisions please."* docs/plans/honest-cap.md set
+out to remove the bar — the cap's normal an honest column of every row on
+the cap — by first finding the row that let the register's conflict test
+read SOLVED and paying it in a length of its own, as bug 84 paid the curve
+rows; and said to **stop** if no length did it without a new number. It
+stopped there. The finding is worth more than the change would have been.
+
+- **`test/honestcap.measure.ts`** (new; `node --experimental-strip-types
+  test/honestcap.measure.ts`): the conflict test, bug 85's lens and the
+  boss on a free block, each as built and with the honest normal, built
+  **in the script** — the relation's rows taken out of the problem, one of
+  the script's put in — so it reads the same on either side of any change
+  to `solidref.ts`, and still runs with the datum kept.
+
+### Step 1 — the conflict test (`dist` 15 on a through cut through a plate 10 thick, the circle `par` to the top)
+
+| variant | verdict | iterations | largest row | rows off zero, largest first | hole slid | chord lean | lid point to far vertex | lever × lean |
+|---|---|---|---|---|---|---|---|---|
+| as built: the cap's normal a datum | **CONFLICT**, `d5` against `e2_through`, `e2_perp`, `r8`, `r9` | 29 | 1.4 | `dist` 5.0 at the start; a fight at the stop, put back | 0 | 0° | 58.3 | 0 |
+| A: the chord as Duals of every cap row (honest) | **SOLVED** | 113 | 2.8e-2 | `par(c1,top)` 0.028/0.021/0.015 (paid in the radius, 5); `perp(p9,p10,e2)` 0.014/0.010/0.008 (paid 15); all else ≤ 3.6e-4 | **375.9** | 0.543° | 527.3 | **4.996** |
+| A + `par` paid in the chord (15) | **SOLVED** | 27 | 3.7e-2 | `par` 0.037 and `perp` 0.037, the lean shared | 351.2 | 0.577° | 495.9 | 4.995 |
+| A + `par` paid in the far vertex's distance (58) | **CONFLICT**, `d5` against `e2_perp`, `r8` | 80 | 6.5e-2 | `perp` 0.065 — the lean moved to the row paid least | 327→376 | 0.61° | 467→527 | 4.98 |
+| A + `par` paid in the extent (117) | **CONFLICT**, the same | 73 | 1.1e-1 | `perp` 0.11 | 203→212 | 0.9° | 311→323 | 4.96 |
+
+"Lever × lean" is D·sin θ, how far the leaning lid plane stands from a
+square lid's at the far vertex: **5.0 in every honest run** — the five the
+`dist` cannot have. **No row lied**: at the honest stop the `par` says the
+rim is 0.038 off the plate at radius 5 and it is; the `perp` says the chord's
+end is 0.019 off square at 15 and it is; the through row is met; and the
+hole 376 along the top violates nothing, because nothing holds its place —
+its centre is `onplane` an infinite plane. Paying the `par` more moves the
+lean to the row paid least, and the verdict is k × the lean where the
+damped step stalls (the kernel's eight λ-raises; damping λ·(1 + diag), the
+slide's diagonal sin²θ ≈ 1e-4): SOLVED at 15, CONFLICT at 58 and 117, the
+line between 20 and 50. A bar in another coat.
+
+### The valley, walked by hand (honest): the hole seeded D = (15 − 10cosθ)/sinθ along the top, the cut leaning θ onto the far corner
+
+| θ seeded | D seeded | verdict | iterations | largest row after | θ after | D after |
+|---|---|---|---|---|---|---|
+| 2° | 143 | SOLVED | 60 | 3.4e-2 | 0.627° | 458 |
+| 0.5° | 573 | SOLVED | 60 | 2.3e-2 | 0.451° | 635 |
+| 0.2° | 1,432 | SOLVED | 12 | 1.0e-2 | 0.200° | 1,432 |
+| 0.05° | 5,730 | SOLVED | 9 | 2.5e-3 | 0.050° | 5,730 |
+| 0.01° | 28,648 | SOLVED | 14 | 5.1e-4 | 0.010° | 28,648 |
+
+**The infimum of the residual is zero and nothing attains it.** With an
+honest normal the dimension against a through cut is not a conflict of the
+relations; it is a drawing that comes arbitrarily close to meeting them by
+leaving the plate. No length on any row makes that a conflict, and a
+detector for a valley to infinity is a new number. The datum is a
+different problem — the lid faces the way the sketch does, the through row
+is −5 whatever the hole does, the minimum is attained — and that, not a
+patch over a units fault, is why it names the conflict in 29 iterations.
+
+### The other two scenes, as built against honest
+
+| | as built (the datum within `OFFENDING`) | A: honest |
+|---|---|---|
+| bug 85's lens, headless, 12 frames of 0.5 then the release | 12 of 12 frames at the cap (1.9e-5–2.1e-4); release 5 iterations to 1.1e-10; a further solve 0 | 12 of 12 (1.9e-5–2.2e-4); 4 to 5.3e-10; 0 |
+| the same, 12 frames of 6 | 8 of 12 at the cap; 22 to 2.1e-10 | 8 of 12; 20 to 2.6e-10 |
+| the boss pulled up 5 on a free block: the block's lid rose | **3.31**, tilted 3.18°, 42.000 tall throughout; 633 frame iterations, release 3 | **1.05**, 2.96°, 42.000; 74 frame iterations, release 0 |
+
+Since bug 85's fix the datum stands still, and the honest column no longer
+changes the lens's frames or release by more than an iteration; the frames
+at the cap are the three-point plane datum's, already filed. The boss is a
+number for the owner: the pseudo-inverse's split of a free body's motion.
+
+- **Decisions**: stopped at step 5; the datum and `OFFENDING` stay as
+  walkthrough-gate.md built them; nothing shipped in their place — not a
+  `par` paid in a chord, a far distance or an extent (each a stall's
+  verdict), not "a stall under the bar is unsolved" (a drag's frames stop
+  that way by design). The register entry (TODO.md, *A cap's normal stays
+  a datum*) carries what was learned; the spec its *As investigated*.
+- **Asked of the owner**: a point held on a *face*, inside its outline,
+  would bound the slide and make the honest normal crisp — a relation, not
+  a scale; and which pull he expects from a boss's lid on a free block,
+  3.3 of 5 or 1.05.
+
 ## 2026-11-26 — the oracle of parts: fourteen parts by command line, measured against answers derived by hand — and bug 87
 
 *Gate on the merged tree (`e295b15`, merged `--no-ff` from PR #102 after

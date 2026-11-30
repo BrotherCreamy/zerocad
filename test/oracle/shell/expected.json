@@ -1,0 +1,30 @@
+{
+  "volume": 17792,
+  "area": 18432,
+  "bbox": [
+    [
+      -40,
+      -40,
+      0
+    ],
+    [
+      40,
+      40,
+      10
+    ]
+  ],
+  "centroid": [
+    0,
+    0,
+    2.402877697841727
+  ],
+  "faces": 11,
+  "bodies": 1,
+  "bars": {
+    "volume": 1e-12,
+    "area": 1e-12,
+    "box": 1e-9,
+    "centroid": 1e-9
+  },
+  "derivation": "The plate hollowed inward to a wall t = 2 with its lid open: V = abc − (a − 2t)(b − 2t)(c − t) = 64000 − 46208 = 17792; A = 2(ab + bc + ca) − ab (the lid is open) + (a − 2t)(b − 2t) + 2((a − 2t) + (b − 2t))(c − t) (the cavity's floor and walls) + ab − (a − 2t)(b − 2t) (the rim) = 9600 + 8208 + 624 = 18432; 11 faces (five outside, the rim, five inside). The cavity is a box centred (0, 0, t + (c − t)/2) = (0, 0, 6), so the centroid is (V_plate·(0, 0, c/2) − V_cavity·(0, 0, 6)) / V = (0, 0, 2.402877697841727). Every face is a plane: analytic, exact to roundoff (measured 2e-16 in volume, 0 in area), so the box's bars."
+}

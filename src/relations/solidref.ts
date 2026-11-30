@@ -265,6 +265,15 @@ function capNormal(model: Model, f: FeatureEntry, which: "base" | "lid"): number
  * else moves it; `e2_perp`, whose rows are exact, keeps the chord square.
  * Past it the body has turned (an `ang`, a free body dragged round), and the
  * chord is what the cap faces along, as before.
+ *
+ * Removing the bar — the chord as Duals of every cap row, always — was
+ * measured to its end on 2026-11-30 (docs/plans/honest-cap.md,
+ * `test/honestcap.measure.ts`) and kept out: the lean the datum forbids is
+ * bought with a slide of the hole along an infinite plane that no relation
+ * bounds, so the conflict's residual has no minimum (seeded at 0.01° and
+ * 28,648 along the top, every row is under 5e-4), and no length on any row
+ * turns that into a conflict. The datum is a different problem — the lid
+ * faces the way the sketch does — and that is why it names the conflict.
  */
 function extrudeNormal(model: Model, depth: string, frameN: number[]): number[] {
   const chord = extrusionChord(model, depth);

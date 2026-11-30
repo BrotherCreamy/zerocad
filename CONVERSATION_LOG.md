@@ -108,6 +108,170 @@ declaration was dropped — the rule's "the fix drops the line". The old
 spelling's behaviour is now a decision (tested in regionsops), not a bug,
 so it is not an oracle case.
 
+## 2026-11-30 — shell: a modifier kept with the fillets, and a kernel that answers garbage rather than refusing
+
+The shell (docs/plans/shell.md) built from the owner's one-word *yes*.
+Four decisions worth the reasoning, and two things the kernel did that the
+spec could not have known.
+
+**The record lives in `Model.blends`, not a registry of its own.** The
+fillet's registry was named for what it held, and the first instinct was a
+`Model.shells` beside it. Counting what reads `blends` decided it:
+`chainsOf` merges the modifiers into the chain by number, `del` cascades a
+modifier with its dimension, `hide` suppresses it, `deleteRelation` marks it
+unbuilt, the organiser puts its row among the features, `claimName("e")`
+numbers it — every one of those is one function over one map, and a second
+map would have been a second copy of each, to be kept in step by nothing but
+a test. So the map's type is a union, `ModifierFeature`, and the price is
+paid where it belongs: `tsc` refused every reader of a blend's `edges` until
+it said what a shell means there (`remapBlends` skips it, the edge pick's
+"rounded by" lists blends alone, the blend dialog does not open on it). The
+one number is called `size` in both records; a `thickness` field would have
+read better and cost a second branch in `dimensionOf`, `deleteRelation` and
+`blendsNaming` for nothing.
+
+**Open faces resolve through `standsFor` as well as `faceKernelNames`.**
+The spec asked for the wall to be *resolved lazily as `fdist`'s faces are*,
+and `fdist`'s lazy reader (`heldSource`) falls back to *the plane that line
+would sweep* when the line has left the profile — right for an equation,
+wrong for a face the kernel has to find by name. A profile fillet sets its
+two lines aside as construction and puts shorter lines in their places
+(fillets-one-thing), so after rounding the corner the wall `e1:l2` is a wall
+of no member, and the first test of it came back with the kernel told to
+open nothing. `standsFor` is the operation layer's own answer to *what stands
+for a line set aside* (it is how `extrude("l1")` still works after the
+corner is cut), so the shell's resolution asks it first. The measured proof is
+in test/shell.test.ts: the third wall opened, the first corner rounded, the
+wall's place moves from 2 to 0 and the tray is built with that wall open to
+1e-9 of the rounded-rectangle closed form. Where it lives: `openFaceNames` in
+operations.ts, not solidref.ts — solidref is another worker's this week, and
+the stand-in rule is an operation's anyway.
+
+**The kernel's answer is checked, because SMLib does not refuse a wall
+thicker than the body.** Asked for a wall of 12 in a plate of 10 it hands
+back a shape with the plate's six faces, not manifold, volume 0, status
+success. Drawn, that would have been the plate vanishing with nothing in the
+log — bug 83's family. So the evaluator refuses what is not a closed solid
+with a volume less than the body's, in words, and `bodies.ts`'s rule for a
+refused blend (left out, the rest stands, *not built* on the row) covers a
+shell too. The refusal's wording was wrong once already: a fillet of radius 1
+under a wall of 2 fails the same way, and *thicker than the body allows*
+alone would have sent the owner looking at the wrong number.
+
+**A wall tangent to a rounded corner cannot be the open one — kept as a
+kernel limitation, like the fillet-into-fillet one.** Status 1001 at every
+thickness, with the arc's wall open as well, and the obvious way round —
+shell first, round the vertical edge after — is closed by *a fillet is one
+thing*: `fillet("e1", ["e1.m0|e1.m1"], 3)` is the profile's own corner cut,
+regenerated under the shell, and the kernel is asked the same question
+again. Tried and measured rather than guessed; refused with *open another
+face, or leave that corner square*; filed with a pointer at
+`SmApiShellBrepFull`'s three flags.
+
+**Rejected: a drag handle for the wall.** The round tool's R label sits on
+the face the fillet made and drags along its normal. A shell's wall has no
+such face: a closed hollow shows nothing of it, and an open one shows it only
+at the rim. The spec said *typed or the tool's default*; the panel's field is
+that, and the handle is filed as a question rather than invented.
+
+**Rejected: a `Model.shells` registry; a `thickness` field; an own
+`edit`-dialog base class shared with the blend tool** (the two dialogs pick
+different things — edges by chain, faces by press — and the shared part is
+`FeatureTool`, which both already extend).
+
+**Not understood, filed:** SMLib's consistency check reports one or two
+failures on the offset of an *extruded* arc's B-spline wall, while the same
+body is manifold and its volume exact, and the offset of a kernel fillet's
+face passes clean. The app reads `manifold` only; the oracle's shell case is
+the plain tray, so nothing asserts it away and nothing hides it.
+
+## 2026-11-30 — the cap's datum: the conflict the honest normal cannot see is not a units fault
+
+The owner, asked whether the bar at which a cut's cap reads as turned
+(`OFFENDING`, 0.05, bug 85's fix) should be absolute or relative, refused
+the question: *"either way it will produce a clunky outcome. no arbitrary
+decisions please."* docs/plans/honest-cap.md was written to remove the
+bar: make the cap's normal an honest column of every row on the cap, and
+find the row that let the register's conflict test read SOLVED — a `dist`
+of 15 on a through cut through a plate 10 thick, met by sliding the hole
+along the plate and leaning the cut half a degree — and pay it in a length
+of its own, as bug 84 paid the curve rows. The spec's last step was the
+honest one: if no length makes the conflict read as a conflict, stop and
+write the finding up rather than ship a second bar. That is where it ended.
+
+**The measurement, before any change.** `test/honestcap.measure.ts` builds
+each variant itself — the relation's rows out of the problem, one of the
+script's in — so it says the same on either side of any edit, and still
+runs with the datum kept. The honest column reproduces the register's
+reading, larger: SOLVED in 113 iterations with the hole 376 along the top
+(off a plate 100 long), the chord leaning 0.543°, and the largest row
+`par(c1, top)` at 0.028. One column settled the question: the lid plane,
+leaning θ, stands D·sin θ from where a square lid would at the far vertex
+D away, and in every honest run that number is **5.0** — the five units
+the `dist` cannot have. The lean is bought against a long arm; the arm is
+the hole's slide.
+
+**No row lied.** Step 2's hypothesis was a unit-angle row paid in too short
+a length. Read row by row at the honest stop: the `par` says the circle's
+rim is 0.038 off the plate's plane at radius 5, and it is; the chord's
+`perp` says its far end is 0.019 off square at 15, and it is; the through
+row is 3.6e-4 and met. Every row is a length at the scale of what it holds
+— bug 84's work. And the hole 376 along the top violates nothing: its
+centre is `onplane` an infinite plane and nothing in the drawing holds its
+place. The owner's own drawings dimension a hole's position nowhere. The
+lean is cheap not because its row is short but because what buys it is
+free and unbounded.
+
+**Paying the `par` in longer lengths only moves the lean.** In the chord
+(15): SOLVED, 0.037, the lean shared evenly with the chord's `perp`, also
+paid 15. In the lid point's distance to the far vertex (58): CONFLICT at
+0.065 — but the row over the bar is now the `perp`, the one paid least; the
+register saw the mirror of this in 2026-11-12. In the drawing's extent
+(117): CONFLICT at 0.11, the same. The verdict is k × the lean where the
+damped step stalls, and the stall is the kernel's (eight λ-raises, damping
+λ·(1 + diag), the slide's diagonal sin²θ ≈ 1e-4 flattened by the "+1" the
+moment λ grows), not the drawing's. The CONFLICT/SOLVED line falls at k ≈
+20–50, between the natural lengths on offer: whichever is chosen is the
+bar with a different name. That is the spec's step-5 condition, met.
+
+**The valley walked by hand is the proof.** For each lean θ the drawing
+with the hole slid (15 − 10 cos θ)/sin θ and the lid leaning onto the far
+corner has every row under 5θ. Seeded there and solved: 0.2° and 1,432 of
+slide → 1.0e-2; 0.05° and 5,730 → 2.5e-3; 0.01° and 28,648 → 5.1e-4, the
+solver staying where it is put. Seeded above half a degree it walks down
+and stalls near 0.5°. The infimum of the residual is zero and nothing
+attains it. A local least-squares solver cannot tell a valley that runs to
+infinity from a solution, and any detector for one — a distance, a stall
+— is a new number. The datum is not a patch over a units fault; it is a
+different problem. With the lid facing the way the sketch does, the
+through row reads 10 − 15 = −5 whatever the hole does, the minimum is
+attained where the solve begins, and the conflict is named in 29
+iterations. The degree of freedom the honest equations grant — a hole that
+leaves its plate — is one the owner's head does not have, and the datum is
+where the model says so today.
+
+**Two other things measured, for the owner.** The honest column no longer
+buys the lens anything: since bug 85's fix the datum stands still, and
+headlessly (the owner's file made 10 thick and through, twelve frames of
+0.5) the frames run to the cap either way for the three-point plane datum
+already filed, the release 5 iterations against 4. And the boss pulled up
+5 on a free block takes the block 3.3 with the datum (633 frame iterations
+over twelve frames) against 1.05 honestly (74): the split of a free body's
+motion is the pseudo-inverse's, and he has said *pull on anything*.
+
+**Rejected and why.** A `par` of an extruded circle paid in its chord, the
+far distance or the extent — each a stall's verdict, the first SOLVED.
+"A solve that stopped for want of a step is not solved" — the kernel knows
+the difference and it is no new number, but a drag's frames stop that way
+by design and the lens's frames would read CONFLICT. Both are in the spec's
+*As investigated*. The one thing that would make the honest normal honest
+and the conflict crisp is a relation, not a scale: a point held on a *face*,
+inside its outline, so the slide runs out at the plate's edge and the
+infimum is attained. Asked of the owner.
+
+**Nothing in `src/` changed** but a comment on `extrudeNormal` pointing
+here. The gate was run all the same, and is recorded in the CHANGELOG.
+
 ## 2026-11-26 — the oracle of parts: recipes are command lines, not journals
 
 The first SolidCraft pointer built (docs/plans/oracle.md). Three decisions

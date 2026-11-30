@@ -993,9 +993,52 @@ export interface BlendFeature {
   owns: string[];
 }
 
-/** Whether a step of a body's chain is a fillet or chamfer rather than a sweep. */
-export function isBlendFeature(f: FeatureEntry | BlendFeature): f is BlendFeature {
+/**
+ * A **shell** of a body (docs/plans/shell.md): the body hollowed inward to a
+ * wall `size` thick, with the faces named in `open` left open — a box becomes
+ * a tray with its lid open, a closed hollow with none. The owner: *nothing is
+ * consumed* — a modifier of one body, as a fillet is: it sits in the chain
+ * where its number falls, hollows what the features before it made, and a
+ * cut made after it cuts the hollow body. Kept in `Model.blends` with the
+ * fillets and chamfers (one registry of the chain's modifiers; the name is
+ * older than the shell), numbered with the features, and shares `del`,
+ * `hide`, `edit` and the organiser.
+ *
+ * **Open faces are written names, resolved when read** (relations/solidref.ts):
+ * a cap `e1.lid`, a wall `e1:l2` by the line it is swept from, so a trim or a
+ * profile fillet that moves the wall's place leaves it the open one. A face
+ * no longer on the body is said and left out; a shell none of whose faces is
+ * left is refused, as a fillet is. The thickness is a dimension with no
+ * equation (`shellThickness`), `set`, driven and undone like any.
+ */
+export interface ShellFeature {
+  kind: "shell";
+  name: string;
+  /** The body it hollows: its first feature's name. */
+  into: string;
+  /** The faces left open, by their written names, in the order picked. Empty for a closed hollow. */
+  open: string[];
+  /** The dimension holding the wall thickness — `size`, as a blend's is, so every reader of a modifier's one number reads it. */
+  size: string;
+  /** Why it hollows nothing, when its dimension has been deleted (`Model.deleteRelation`). */
+  unbuilt?: string;
+  /** Everything the record refers to: its dimension. */
+  names: string[];
+  /** What deleting it takes: its dimension. */
+  owns: string[];
+}
+
+/** A step of a body's chain that is no sweep: a fillet, a chamfer or a shell, kept in `Model.blends`. */
+export type ModifierFeature = BlendFeature | ShellFeature;
+
+/** Whether a step of a body's chain is a fillet or chamfer rather than a sweep or a shell. */
+export function isBlendFeature(f: FeatureEntry | ModifierFeature): f is BlendFeature {
   return f.kind === "fillet" || f.kind === "chamfer";
+}
+
+/** Whether a step of a body's chain is a shell (docs/plans/shell.md). */
+export function isShellFeature(f: FeatureEntry | ModifierFeature): f is ShellFeature {
+  return f.kind === "shell";
 }
 
 /**
@@ -1295,8 +1338,8 @@ export class Model {
   relations = new Map<string, RelationEntry>();
   /** Named features — `e1`, `e2`, … — in the order they were made. See `FeatureEntry`. */
   features = new Map<string, FeatureEntry>();
-  /** Named fillets and chamfers — `e3` — in the order they were made, numbered with the features. See `BlendFeature`. */
-  blends = new Map<string, BlendFeature>();
+  /** Named fillets, chamfers and shells — `e3` — in the order they were made, numbered with the features. See `BlendFeature`, `ShellFeature`. */
+  blends = new Map<string, ModifierFeature>();
   /** Named groups — `g1`, `g2`, … — in the order they were made. See `GroupEntry`. */
   groups = new Map<string, GroupEntry>();
   /** Named regions — `rg1`, `rg2`, … — in the order they were made. See `RegionEntry`. */
@@ -1903,20 +1946,21 @@ export class Model {
    * Checked as a feature's record is. Journals nothing: the operation is the
    * entry (blends.ts).
    */
-  addBlend(blend: Omit<BlendFeature, "name">): BlendFeature {
+  addBlend<F extends ModifierFeature>(blend: Omit<F, "name">): F {
     this.checkFeature(blend);
     const name = this.claimName("e");
-    const entry: BlendFeature = { ...blend, name };
+    const entry = { ...blend, name } as F;
     this.blends.set(name, entry);
     return entry;
   }
 
-  /** Replaces a blend's record in place — same name, same place in its chain — as `rewriteFeature` does a sweep's. */
-  rewriteBlend(name: string, blend: Omit<BlendFeature, "name">): BlendFeature {
-    const was = this.blendOf(name);
+  /** Replaces a blend's or a shell's record in place — same name, same place in its chain — as `rewriteFeature` does a sweep's. */
+  rewriteBlend<F extends ModifierFeature>(name: string, blend: Omit<F, "name">): F {
+    const was = this.blends.get(name);
+    if (!was) throw new Error(`"${name}" is not a fillet, a chamfer or a shell`);
     if (was.kind !== blend.kind) throw new Error(`"${name}" is a ${was.kind} — its record cannot become a ${blend.kind}`);
     this.checkFeature(blend);
-    const entry: BlendFeature = { ...blend, name };
+    const entry = { ...blend, name } as F;
     this.blends.set(name, entry);
     return entry;
   }
@@ -1948,11 +1992,18 @@ export class Model {
     return s;
   }
 
-  /** The fillet or chamfer called `name`. */
+  /** The fillet or chamfer called `name` — a shell is `shellOf`'s. */
   blendOf(name: string): BlendFeature {
     const b = this.blends.get(name);
-    if (!b) throw new Error(`"${name}" is not a fillet or a chamfer`);
+    if (!b || !isBlendFeature(b)) throw new Error(`"${name}" is not a fillet or a chamfer`);
     return b;
+  }
+
+  /** The shell called `name` (docs/plans/shell.md). */
+  shellOf(name: string): ShellFeature {
+    const s = this.blends.get(name);
+    if (!s || !isShellFeature(s)) throw new Error(`"${name}" is not a shell`);
+    return s;
   }
 
   /** Every name a record gives answers to something, and it owns only what it names. */
@@ -1990,7 +2041,7 @@ export class Model {
   }
 
   /** Every fillet and chamfer whose record names `name` — its dimension. `featuresNaming`'s question of the blends. */
-  blendsNaming(name: string): BlendFeature[] {
+  blendsNaming(name: string): ModifierFeature[] {
     return [...this.blends.values()].filter((f) => f.names.includes(name));
   }
 
@@ -2840,7 +2891,8 @@ export class Model {
       if (!f.names.includes(name)) continue;
       f.names = f.names.filter((n) => n !== name);
       f.owns = f.owns.filter((n) => n !== name);
-      if (f.size === name) sized(f, "size");
+      // A shell's one number is its wall, and its row says so (docs/plans/shell.md).
+      if (f.size === name) sized(f, f.kind === "shell" ? "thickness" : "size");
     }
     let unlinked = false;
     for (const x of this.relations.values()) {

@@ -1821,6 +1821,20 @@ a cut made after it cuts the rounded body. `Chain.features` stays the sweeps.
   edit), from the cache up to it. The answer is drawn in the body's place
   until the trial ends and the body's own answer arrives.
 
+**A shell is the same kind of step** (docs/plans/shell.md): a
+`ShellFeature` in the same registry (`model.blends` holds every modifier of a
+chain, `ModifierFeature`), numbered with the features, hollowing what the
+steps before it made, its wall a dimension with no equation. Its names are
+*faces* rather than edges — written names (`e1.lid`, `e1:l2`), resolved to
+the kernel's tags at every build through `openFaceNames`, which asks
+`standsFor` first so a wall whose line a profile fillet set aside is still
+the open one. The kernel copies each face's tag onto the inner wall it
+offsets from it, so the inner faces are the outer ones primed (`e1.base'`)
+and the rim an open face leaves keeps that face's name. One thing the fillet
+never needed: **the kernel's answer is checked**, because SMLib hands back a
+non-manifold shape of no volume, and no error, for a wall thicker than the
+body — the evaluator refuses it in words and the body stands as it was.
+
 ## Nothing is negative: three algebras, one rule
 
 The owner, on regions (docs/plans/regions-as-operations.md): *"there should be

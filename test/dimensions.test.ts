@@ -25,7 +25,7 @@ import {
 import { del, extrude, set } from "../src/operations.ts";
 import { extrusion } from "../src/relations/extrusion.ts";
 import { revolution } from "../src/relations/revolution.ts";
-import { chamferSetback, filletRadius } from "../src/relations/blend.ts";
+import { chamferSetback, filletRadius, shellThickness } from "../src/relations/blend.ts";
 import { surfaceAngle, surfaceDepth, surfaceDistance } from "../src/relations/surface.ts";
 import { rotation } from "../src/relations/pattern.ts";
 import { FORMAT, open, save } from "../src/persist.ts";
@@ -101,7 +101,7 @@ test("the three value-carrying relations are d-named and every other one is r-na
   // dimensions with no equation too: test/surfaces.test.ts sets one.
   // Smart dimension's (docs/plans/smart-dimension.md): a distance square to a
   // solid's face, along a direction, the angle at a vertex, an arc's length.
-  assert.deepEqual([...DIMENSION_OPS].sort(), ["angle", "angle3", "arcLength", "chamferSetback", "cornerAngle", "diameter", "dist", "distAlong", "extrusion", "faceDistance", "filletRadius", "majorAxis", "minorAxis", "radius", "revolution", "rotation", "surfaceAngle", "surfaceDepth", "surfaceDistance"]);
+  assert.deepEqual([...DIMENSION_OPS].sort(), ["angle", "angle3", "arcLength", "chamferSetback", "cornerAngle", "diameter", "dist", "distAlong", "extrusion", "faceDistance", "filletRadius", "majorAxis", "minorAxis", "radius", "revolution", "rotation", "shellThickness", "surfaceAngle", "surfaceDepth", "surfaceDistance"]);
   // A driven dimension is a dimension to read and name, never to set.
   assert.equal(relationPrefix("measure"), "d");
   assert.equal(valueArgIndex("measure"), null);
@@ -309,6 +309,7 @@ test("every op in DIMENSION_OPS can actually be rebuilt by set", async () => {
     // A blend's size holds nothing to solve; `set` re-runs it with the new value.
     filletRadius: (m) => filletRadius(m, 3),
     chamferSetback: (m) => chamferSetback(m, 2),
+    shellThickness: (m) => shellThickness(m, 2),
     // A surface's numbers hold nothing to solve either (docs/plans/surfaces.md).
     surfaceDepth: (m) => surfaceDepth(m, 20),
     surfaceAngle: (m) => surfaceAngle(m, Math.PI),

@@ -7,7 +7,7 @@
 // better than arm("rectangle"); anything else is evaluated.
 
 import { ensureKernelLoaded } from "./kernel/problem.ts";
-import { Model, ORIGIN, isClosedEntity } from "./model.ts";
+import { Model, ORIGIN, isBlendFeature, isClosedEntity, isShellFeature } from "./model.ts";
 import { open as openModelText, save as saveModel, savedHead, savedTools } from "./persist.ts";
 import { carryIntoSession, toolSources } from "./toolsource.ts";
 import { UndoStack } from "./undo.ts";
@@ -56,6 +56,7 @@ import { createFaceLayer, paintFaces } from "./facelayer.ts";
 import { Bodies } from "./bodies.ts";
 import { describeEdge, edgeAt, edgeLength, edgePoints, edgesInBox } from "./kerneledges.ts";
 import { setSolidReader } from "./relations/measure.ts";
+import { openFaceNames } from "./operations.ts";
 import { solidsClient, solidsLicence } from "./solidshost.ts";
 import { kernelBody } from "./kernelbrep.ts";
 import type { KernelSolid } from "./step.ts";
@@ -2306,7 +2307,7 @@ async function main() {
   const blendAnchor = (m: Model, v: View, r: { name: string }) => {
     // A surface's fillet or chamfer (docs/plans/surfaces.md) is drawn the same way, on its surface.
     const sf = [...m.surfaces.values()].find((x) => x.size === r.name && (x.kind === "fillet" || x.kind === "chamfer"));
-    const b = [...m.blends.values()].find((x) => x.size === r.name) ?? (sf ? { name: sf.name, into: surfaceNameOf(m, sf.name) ?? sf.into! } : undefined);
+    const b = [...m.blends.values()].find((x) => isBlendFeature(x) && x.size === r.name) ?? (sf ? { name: sf.name, into: surfaceNameOf(m, sf.name) ?? sf.into! } : undefined);
     // Its own edit dialog draws the size where it is being changed.
     if (b && engine.armed?.target === b.name) return [];
     const body = b ? solidBodies.views().find((x) => x.name === b.into) : undefined;
@@ -2349,6 +2350,31 @@ async function main() {
   });
   defineGlyphAnchor("filletRadius", blendAnchor);
   defineGlyphAnchor("chamferSetback", blendAnchor);
+  // A shell's wall is drawn on the rim its first open face left — the face
+  // that still carries the open face's name, where the wall can be seen — or,
+  // for a closed hollow, on the body's first face (docs/plans/shell.md).
+  const shellAnchor = (m: Model, v: View, r: { name: string }) => {
+    const s = [...m.blends.values()].filter(isShellFeature).find((x) => x.size === r.name);
+    if (!s || engine.armed?.target === s.name) return [];
+    const body = solidBodies.views().find((x) => x.name === s.into);
+    const sol = body?.result.solid;
+    if (!body || !sol || !sol.faces.length) return [];
+    const open = new Set(s.open.flatMap((n) => openFaceNames(m, n)));
+    const fi = Math.max(0, sol.faces.findIndex((f) => open.has(f.name)));
+    // The rim is a face with a hole, and the kernel's "point inside" of it is
+    // the parametric middle — in the hole, on the floor below (picture 570's
+    // first take). The middle of the rim's edge against an inner wall is on
+    // the rim, where the wall's thickness is what the eye sees.
+    const inner = sol.edges.find((e) => e.faces.includes(fi) && e.faces.some((j) => j >= 0 && j !== fi && sol.faces[j]?.name.endsWith("'")));
+    const world = inner ? inner.mid : sol.faces[fi].point;
+    const n = body.faces.find((t) => t.face === fi)?.normal ?? [0, 0, 1];
+    const [ax, ay] = worldToScreen(v, world);
+    const [bx, by] = worldToScreen(v, world.map((c, k) => c + n[k] * 10 / Math.max(v.scale, 1e-9)));
+    const len = Math.hypot(bx - ax, by - ay);
+    const dir: [number, number] = len > 1e-6 ? [(bx - ax) / len, (by - ay) / len] : [Math.SQRT1_2, Math.SQRT1_2];
+    return [{ world, dir, about: [] }];
+  };
+  defineGlyphAnchor("shellThickness", shellAnchor);
   engine.solids = {
     // What the kernel draws in an entity's place: a kernel body's twins, walls
     // and whole profile members (quiet.ts's solid edges). A profile member that
@@ -2363,7 +2389,7 @@ async function main() {
       const hit = edgeAt(views, view, sx, sy, occ, reach, model.hidden);
       if (!hit) return null;
       const v = views.find((x) => x.name === hit.body)!;
-      const by = [...model.blends.values()].filter((b) => b.into === hit.body && b.edges.includes(hit.name)).map((b) => b.name);
+      const by = [...model.blends.values()].filter((b) => isBlendFeature(b) && b.into === hit.body && b.edges.includes(hit.name)).map((b) => b.name);
       // A surface's boundary edge (one face) is said so: what the menu offers there is Extend, not a fillet.
       const lamina = !!v.result.solid?.edges.some((e) => e.name === hit.name && e.lamina);
       return { name: hit.name, kind: "edge", distance: hit.distance, body: hit.body, tag: describeEdge(v, hit.name, by), ...(lamina ? { lamina } : {}) };

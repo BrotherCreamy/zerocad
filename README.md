@@ -25,8 +25,9 @@ by one depth dimension, drawn shaded; and revolve — a loop turned about a fram
 axis or a line in its plane, its surface drawn from the live profile and, for a
 partial turn, its end face real geometry held by one angle dimension; either
 of which adds to a body, cuts from it, intersects it or starts one, the bodies
-built by NVIDIA's SMLib in a Worker, their edges filleted or chamfered as
-features of the body; surfaces — sheets swept from curves, a loop's planar
+built by NVIDIA's SMLib in a Worker, their edges filleted or chamfered and
+the body hollowed to a wall with faces left open, as features of the body;
+surfaces — sheets swept from curves, a loop's planar
 face or a body's face, changed only by operations (trim, extend, knit,
 offset, a fillet or chamfer between two, thicken into a solid), written to
 STEP as surface models — with
