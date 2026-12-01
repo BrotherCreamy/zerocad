@@ -20,7 +20,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model } from "../src/model.ts";
 import { coincident, dist, fix, onPlane } from "../src/relations/basic.ts";
-import { parallel, perpendicular } from "../src/relations/geometry.ts";
+import { parallel, perpendicular, pointOnLine } from "../src/relations/geometry.ts";
 import { revolution } from "../src/relations/revolution.ts";
 import { checkRevolve, del, extrude, fillet, hole as holeOp, revolve, revolveProfile, set, standsFor } from "../src/operations.ts";
 import { open, save } from "../src/persist.ts";
@@ -115,7 +115,7 @@ test("a partial revolve: a twin of every corner and edge, no frame, one angle di
   assert.ok(m.solve().iterations <= 1, "seeded exactly where the angle holds it");
   // Journalled as the one call, with the profile resolved.
   // On the region made for it on the way (regions-as-operations.md).
-  assert.deepEqual(m.journal.at(-2), { op: "region", args: [lines[0], "t", lines] });
+  assert.deepEqual(m.journal.at(-2), { op: "region", args: [lines[0], "t", lines, null, { inside: [[...lines].sort()], outside: [] }] });
   assert.deepEqual(m.journal.at(-1), { op: "revolve", args: ["rg1", "t.y", QUARTER, "t", [lines]] });
 });
 
@@ -489,9 +489,12 @@ test("refusals name the geometry and leave no trace: an axis leaning out of the 
 
   // A line through the middle of a block, its axis: it cuts the block in two
   // (loops.ts). Handed over whole, as a profile drawn before the line was, the
-  // block is refused for crossing the axis, as it always was; each half only
-  // touches the line it was cut by, and turns about it — measured over its own
-  // parts of the edges, not the whole edges that run on across.
+  // block is refused for crossing the axis, as it always was. With the line's
+  // ends free the two halves are inside and outside the same closed loops, so
+  // a press on either is refused in words (bug 88); with a point held on the
+  // line and on each edge where they cross, each half is a loop of its own,
+  // only touches the line it was cut by, and turns about it — measured over
+  // its own parts of the edges, not the whole edges that run on across.
   const n = new Model(3);
   const u = tiltedFrame(n);
   const block = polygon(n, u, BLOCK).lines;
@@ -500,6 +503,13 @@ test("refusals name the geometry and leave no trace: an axis leaning out of the 
   assert.throws(() => revolveProfile(n, { frame: u.name, loops: [block] }, middle),
     new RegExp(`the profile l1,l2,l3,l4 crosses the axis ${middle} — turned about it, it would pass through itself`));
   assert.equal(n.features.size, 0);
+  assert.throws(() => revolve(n, block[1], middle), /cannot be told from .* A line with a free end closes no loop/);
+  for (const [w, edge] of [[u.at(20, 0), block[0]], [u.at(20, 20), block[2]]] as const) {
+    const p = n.addPoint(w).name;
+    pointOnLine(n, p, edge);
+    pointOnLine(n, p, middle);
+  }
+  assert.equal(n.solve().solved, true);
   assert.equal(revolve(n, block[1], middle), "e1");
 });
 

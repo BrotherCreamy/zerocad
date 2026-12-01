@@ -24,7 +24,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model, memberName, type Portion, type ProfileMember } from "../src/model.ts";
 import { fix, onPlane } from "../src/relations/basic.ts";
-import { pointOnLine } from "../src/relations/geometry.ts";
+import { onCircle, pointOnLine } from "../src/relations/geometry.ts";
 import { axisReader, turnPoint } from "../src/relations/revolution.ts";
 import { del, extrude, extrudeProfile, profileOf, revolve, set } from "../src/operations.ts";
 import { VERSION, open, save } from "../src/persist.ts";
@@ -48,11 +48,15 @@ const local = (t: TiltedFrame, p: number[]) => [t.ux, t.uy, t.uz].map((ax) => do
 
 /**
  * A 40 × 30 plate on the tilted frame, with a line across it at u = 15 that
- * runs past both long edges: two regions, 15 × 30 and 25 × 30, each bounded by
- * parts of the bottom and top edges and of the line. Every point is fixed —
- * extrude's lesson: on a sketch nothing defines, a `set` is free to move the
- * base as well as the lid, and "moved exactly the lid" would test nothing.
- * The line's two fixes are returned, for the test that moves it.
+ * runs past both long edges, and a point held on the line and on each long
+ * edge where they cross — the Ts: two regions, 15 × 30 and 25 × 30, each
+ * bounded by parts of the bottom and top edges and of the line, each a loop
+ * of real points. (Before bug 88 the line alone split the plate and the
+ * extrude made a point at each crossing; a cut keeps no points now, and a
+ * line with a free end closes no loop, so the Ts are the person's.) Every
+ * point is fixed — extrude's lesson: on a sketch nothing defines, a `set` is
+ * free to move the base as well as the lid, and "moved exactly the lid" would
+ * test nothing. The line's two fixes are returned, for the test that moves it.
  */
 function plate() {
   const m = new Model(3);
@@ -64,57 +68,60 @@ function plate() {
   for (const p of ends) onPlane(m, p, t.name);
   const holds = [fix(m, ends[0], [15, -10, 0], t.name), fix(m, ends[1], [15, 40, 0], t.name)];
   const across = m.addLine(ends[0], ends[1]).name;
+  const ts = [t.at(15, 0), t.at(15, 30)].map((w, i) => {
+    const p = m.addPoint(w).name;
+    pointOnLine(m, p, lines[i === 0 ? 0 : 2]);
+    pointOnLine(m, p, across);
+    return p;
+  });
   assert.equal(m.solve().solved, true);
-  return { m, t, points, lines, ends, holds, across };
+  return { m, t, points, lines, ends, holds, across, ts };
 }
 
-/** The points a feature made that are not twins or lid-frame points: the crossings it materialised. */
+/** The points a feature made that are not twins or lid-frame points: the crossings it materialised — none, since bug 88. */
 function materialised(m: Model, name: string): string[] {
   const f = m.features.get(name)!;
   const vertices = new Set(f.loops.flat().flatMap((x) => (typeof x === "string" ? [] : [x.from, x.to])));
   return f.owns.filter((n) => vertices.has(n));
 }
 
-test("the stepped block: each half of one sketch extruded to its own depth — the crossings made points by the first, found held by the second", async () => {
+test("the stepped block: each half of one sketch extruded to its own depth — between the person's Ts, nothing made at them by either", async () => {
   await loadKernel();
-  const { m, t, points, lines, across } = plate();
+  const { m, t, points, lines, across, ts: [x1, x2] } = plate();
   const [l1, l2, l3, l4] = lines;
   const before = { entities: m.entities.size, relations: m.relations.size };
 
   // The left half's left side is in that half alone, so it names the region.
   assert.equal(extrude(m, l4, 10), "e1");
   const e1 = m.featureOf("e1", "extrude");
-  const [x1, x2] = materialised(m, "e1");
+  assert.deepEqual(materialised(m, "e1"), [], "a cut keeps no points of its own");
   assert.deepEqual(e1.loops, [[
     { name: l1, from: points[0], to: x1 },
     { name: across, from: x1, to: x2 },
     { name: l3, from: x2, to: points[3] },
     l4,
   ]], "portions in their entities' own direction, between real points");
-  // The two crossings, made the first two points of the expansion, each held
-  // on both edges through it — the clause idiom, and the feature's own.
-  assert.deepEqual(e1.owns.slice(0, 6).map((n) => m.entities.get(n)?.kind ?? m.relationOf(n).op),
-    ["point", "pointOnLine", "pointOnLine", "point", "pointOnLine", "pointOnLine"]);
-  assert.deepEqual(m.relationOf(e1.owns[1]).args, [x1, l1]);
-  assert.deepEqual(m.relationOf(e1.owns[2]).args, [x1, across]);
-  assert.deepEqual(m.relationOf(e1.owns[4]).args, [x2, across]);
-  assert.deepEqual(m.relationOf(e1.owns[5]).args, [x2, l3]);
-  assert.ok(near(m.coords(x1), t.at(15, 0)) && near(m.coords(x2), t.at(15, 30)), "seeded at the crossings");
-  // Four twins, four twin lines, four walls, two crossings and their four
-  // holds, one depth, its chord's perpendicular (profiles-held.md) and its
-  // profile held flat (flat-profile.md) — and no lid frame.
-  assert.equal(m.entities.size - before.entities, 2 + 4 + 4 + 4);
-  assert.equal(m.relations.size - before.relations, 4 + 1 + 1 + 1);
+  for (const x of [x1, x2]) assert.ok(e1.names.includes(x) && !e1.owns.includes(x), `${x} is the person's: named, not owned`);
+  // Four twins, four twin lines, four walls, one depth, its chord's
+  // perpendicular (profiles-held.md) and its profile held flat
+  // (flat-profile.md) — and no lid frame, and nothing at the Ts.
+  assert.equal(m.entities.size - before.entities, 4 + 4 + 4);
+  assert.equal(m.relations.size - before.relations, 1 + 1 + 1);
   assert.deepEqual((e1.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(e1.walls.length, 4);
-  // The journal names the points, never the keys.
-  // On the half's region, made on the way (regions-as-operations.md).
-  assert.deepEqual(m.journal.at(-2), { op: "region", args: [l4, t.name, [l1, across, l3, l4]] });
+  // The journal names the points, never a crossing's key. On the half's
+  // region, made on the way (regions-as-operations.md), with its signature:
+  // inside the left half's loop, outside the right half's, which shares
+  // three of its edges (cut-keeps-no-points.md).
+  const names = (l: string[]) => [...l].sort();
+  assert.deepEqual(m.journal.at(-2), {
+    op: "region",
+    args: [l4, t.name, [l1, across, l3, l4], null, { inside: [names([l1, across, l3, l4])], outside: [names([l1, l2, l3, across])] }],
+  });
   assert.deepEqual(m.journal.at(-1), { op: "extrude", args: ["rg1", 10, t.name, e1.loops] });
   assert.ok(!JSON.stringify(m.journal).includes("×"));
 
-  // The right half, by its right side: the crossings are points held on both
-  // edges now — Ts — and nothing more is made.
+  // The right half, by its right side: the same Ts, and nothing made either.
   assert.equal(extrude(m, l2, 20), "e2");
   const e2 = m.featureOf("e2", "extrude");
   assert.deepEqual(materialised(m, "e2"), []);
@@ -125,7 +132,7 @@ test("the stepped block: each half of one sketch extruded to its own depth — t
     { name: across, from: x1, to: x2 },
   ]]);
   for (const x of [x1, x2]) {
-    assert.ok(e2.names.includes(x) && !e2.owns.includes(x), `${x} is what e2 was built on, and e1's`);
+    assert.ok(e2.names.includes(x) && !e2.owns.includes(x), `${x} is what e2 was built on, and the person's`);
   }
 
   assert.equal(m.solve().solved, true);
@@ -165,36 +172,34 @@ test("set on either depth moves its own lid exactly, and nothing else — not th
 // Each block said what a step *took* until linked profiles
 // (docs/plans/linked-profiles.md): a step deleted took what it made, the
 // first its crossings and so the second step built on them. A step takes
-// nothing now but itself and its extrusion.
-test("del: a step deleted takes itself and its extrusion — the crossings stay, and so does the step built on them", async () => {
+// nothing now but itself and its extrusion — and makes no point at a T, which
+// is the person's (bug 88).
+test("del: a step deleted takes itself and its extrusion — the Ts stay, being the person's, and so does the step built on them", async () => {
   await loadKernel();
   {
-    const { m, lines } = plate();
+    const { m, lines, ts: [x1, x2] } = plate();
     extrude(m, lines[3], 10);
     const e2 = m.featureOf(extrude(m, lines[1], 20), "extrude");
-    const [x1, x2] = materialised(m, "e1");
     const removed = del(m, "e2");
     assert.deepEqual(removed, ["e2", e2.depth, "e2_perp", "e2_flat"], "the record, its extrusion, its perpendicular and its flat");
     assert.ok(m.features.has("e1") && m.entities.has(x1) && m.entities.has(x2));
     for (const n of e2.owns) if (n !== e2.depth) assert.ok(m.has(n), `${n}, which e2 made, stays`);
   }
   {
-    const { m, lines, across, ends } = plate();
+    const { m, lines, across, ends, ts: [x1, x2] } = plate();
     const e1 = m.featureOf(extrude(m, lines[3], 10), "extrude");
     const e2 = m.featureOf(extrude(m, lines[1], 20), "extrude");
-    const [x1, x2] = materialised(m, "e1");
     const removed = del(m, "e1");
     assert.deepEqual(removed, ["e1", e1.depth, "e1_perp", "e1_flat"]);
-    assert.ok(m.features.has("e2"), "e2 stands on e1's crossings, which are points held on both edges still");
+    assert.ok(m.features.has("e2"), "e2 stands on the Ts, which are the person's points held on both edges");
     for (const n of [...lines, across, ...ends, x1, x2, ...e2.walls]) assert.ok(m.entities.has(n), `${n} stays`);
     assert.equal(m.solve().solved, true);
   }
   {
-    // A crossing deleted on its own opens every extrude whose profile ran to it.
-    const { m, lines } = plate();
+    // A T deleted on its own opens every extrude whose profile ran to it.
+    const { m, lines, ts: [x1] } = plate();
     extrude(m, lines[3], 10);
     extrude(m, lines[1], 20);
-    const [x1] = materialised(m, "e1");
     const removed = del(m, x1);
     assert.ok(!removed.includes("e1") && !removed.includes("e2"));
     assert.equal(m.featureOf("e1", "extrude").open, true);
@@ -205,25 +210,25 @@ test("del: a step deleted takes itself and its extrusion — the crossings stay,
 
 test("the hover tag and ls() name the portions by their points, as loops() now does", async () => {
   await loadKernel();
-  const { m, points, lines, across } = plate();
+  const { m, points, lines, across, ts: [x1, x2] } = plate();
   const scope = neocadScope({ model: m });
   const ex = scope.extrude as (member: string, depth?: number) => string;
   assert.equal(ex(lines[3], 10), "e1");
   ex(lines[1], 20);
-  const [x1, x2] = materialised(m, "e1");
   const ls = (scope.ls as () => string[])();
   assert.ok(ls.includes(`e1  extrude of ${lines[0]}[${points[0]}→${x1}],${across}[${x1}→${x2}],${lines[2]}[${x2}→${points[3]}],${lines[3]}, `
     + "depth d1 = 10 along t"), ls.join("\n"));
   assert.match(describePick(m, { name: x1, kind: "point", distance: 0 }), /·\s+e1 e2$/);
-  assert.match(describePick(m, { name: m.relationsNaming(x1)[0].name, kind: "relation", distance: 0 }), /·\s+e1$/);
+  // The T's holds are the person's (bug 88), so a hold on it names no feature.
+  assert.doesNotMatch(describePick(m, { name: m.relationsNaming(x1)[0].name, kind: "relation", distance: 0 }), /·\s+e1/);
   // loops() reads the sketch's halves through the same points now.
   const listed = (scope.loops as () => string[])();
   assert.ok(listed.some((l) => l.startsWith(`loop of ${lines[0]}[${points[0]}→${x1}],${across}[${x1}→${x2}]`)), listed.join("\n"));
 });
 
-test("save, open, save is byte-identical with the stepped block, a set and a deletion in the history — the crossings made again under their names", async () => {
+test("save, open, save is byte-identical with the stepped block, a set and a deletion in the history — the Ts where they were", async () => {
   await loadKernel();
-  const { m, lines } = plate();
+  const { m, lines, ts } = plate();
   const e1 = m.featureOf(extrude(m, lines[3], 10), "extrude");
   m.solve();
   extrude(m, lines[1], 20);
@@ -245,7 +250,8 @@ test("save, open, save is byte-identical with the stepped block, a set and a del
     assert.deepEqual(b.owns, a.owns);
     assert.deepEqual(b.names, a.names);
   }
-  for (const x of materialised(m, "e1")) assert.ok(near(reopened.coords(x), m.coords(x)), `${x} where it was saved`);
+  assert.deepEqual(materialised(m, "e1"), []);
+  for (const x of ts) assert.ok(near(reopened.coords(x), m.coords(x)), `${x} where it was saved`);
   assert.equal(reopened.solve().solved, true);
 });
 
@@ -274,7 +280,7 @@ test("a version-7 file reads as it always did; one claiming 7 with a portion in 
     new RegExp(`step ${step + 1}, extrude\\(.*\\): a version-7 file's profiles are whole members`));
 });
 
-test("a lens of two crossing circles extrudes: two crossings held on both rims, two twin arcs on the lid, two walls", async () => {
+test("a lens of two crossing circles extrudes: no point at either crossing, no twin of a portion bounded by them, no wall — the caps drawn from the live outline", async () => {
   await loadKernel();
   const m = new Model(3);
   const t = tiltedFrame(m);
@@ -283,27 +289,25 @@ test("a lens of two crossing circles extrudes: two crossings held on both rims, 
   const all = findLoops(m);
   const lens = all.findIndex((l) => l.members.every((x) => x.span !== null) && l.members.length === 2
     && all.filter((o) => o !== l).every((o) => o.area > l.area));
+  const before = { entities: m.entities.size, relations: m.relations.size };
   const f = m.featureOf(extrudeProfile(m, profileOf(m, all, lens), 12), "extrude");
-  const [x1, x2] = materialised(m, f.name);
-  assert.equal(f.loops[0].length, 2);
-  assert.deepEqual(f.loops[0].map(memberName).sort(), [c1, c2]);
-  for (const x of [x1, x2]) {
-    assert.deepEqual(m.relationsNaming(x).filter((r) => r.op === "onCircle").map((r) => r.args[1]).sort(), [c1, c2]);
-  }
-  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["arc", "arc"]);
-  assert.equal(f.walls.length, 2);
+  assert.deepEqual(materialised(m, f.name), [], "a cut keeps no points of its own (bug 88)");
+  assert.deepEqual(f.loops, [[{ name: c1, from: null, to: null }, { name: c2, from: null, to: null }]].map((l) => l.sort((a, b) => a.name.localeCompare(b.name)))
+    .map((l) => l) as never, "the record writes a crossing as null");
+  assert.deepEqual(m.relationsNaming(c1).filter((r) => r.op === "onCircle"), [], "nothing is held on either rim");
+  // A portion bounded by crossings has no twin to re-point — its far end is
+  // drawn where the sweep puts it — and a wall stands only at a real vertex.
+  assert.deepEqual(f.twins, [[null, null]]);
+  assert.equal(f.walls.length, 0);
+  // The two centres' twins — a person's point each, moved by the depth, for
+  // the chord to be measured from — and the depth and its chord's
+  // perpendicular: nothing else (the profile's flat holds the outline's own
+  // points, and a lens has none).
+  assert.equal(m.entities.size - before.entities, 2);
+  assert.deepEqual([...m.entities.keys()].slice(-2).map((n) => m.entities.get(n)!.kind), ["point", "point"]);
+  assert.equal(m.relations.size - before.relations, 2);
+  assert.deepEqual([...m.relations.values()].slice(-2).map((r) => r.op), ["extrusion", "perpendicular"]);
   assert.equal(m.solve().solved, true);
-  // The crossings at (26, 15 ± 8), on both rims.
-  const at = [x1, x2].map((x) => local(t, m.coords(x)).map((c) => Math.round(c * 1e9) / 1e9 + 0)).sort((a, b) => a[1] - b[1]);
-  assert.deepEqual(at, [[26, 7, 0], [26, 23, 0]]);
-  // Each twin arc: radius 10, its ends the twins of a base arc's ends, on the
-  // lid — facing the sketch frame's +z, as its base circle does.
-  for (const arc of f.twins[0] as string[]) {
-    const a = m.entities.get(arc)!;
-    assert.ok(a.kind === "arc" && Math.abs(m.normalOf(arc).reduce((x, v, i) => x + v * t.uz[i], 0) - 1) < 1e-9);
-    assert.ok(Math.abs(m.radius(arc) - 10) < 1e-9);
-    for (const p of [a.start, a.end]) assert.ok(Math.abs(local(t, m.coords(p))[2] - 12) < 1e-9);
-  }
   // The caps are the lens: area 200·acos(0.6) − 96, measured flat on the frame.
   const faces = featureFaces(m, f, 2000);
   const area = (o: number[][]) => Math.abs(o.reduce((s, p, i) => {
@@ -315,27 +319,32 @@ test("a lens of two crossing circles extrudes: two crossings held on both rims, 
     const cap = faces.find((x) => x.kind === kind)!;
     // Sampled as drawn — a quarter-pixel polyline at 2000 px a unit — so a few thousandths short.
     assert.ok(Math.abs(area(cap.outlines[0]) - want) < 1e-2, `${kind}: ${area(cap.outlines[0])} against ${want}`);
+    assert.ok(cap.outlines[0].every((p) => Math.abs(local(t, p)[2] - (kind === "lid" ? 12 : 0)) < 1e-6), `${kind} at its height`);
   }
+  assert.ok(faces.filter((x) => x.kind === "wall").length > 0, "walls drawn along the live outline, a facet at a time");
 
-  // A crescent beside it now runs between two held points — it makes no more.
+  // A crescent beside it: a region of its own, inside one circle and outside the other.
   const again = findLoops(m);
   const crescent = again.findIndex((l) => l.plane.frame === t.name && l.members.some((x) => x.name === c1 && x.span !== null)
     && Math.abs(l.area - (Math.PI * 100 - want)) < 1e-6);
   const g = m.featureOf(extrudeProfile(m, profileOf(m, again, crescent), 5), "extrude");
   assert.deepEqual(materialised(m, g.name), []);
-  assert.ok(g.names.includes(x1) && g.names.includes(x2));
   const reopened = open(save(m));
   assert.equal(save(reopened), save(m));
+  assert.deepEqual(reopened.featureOf(f.name).loops, f.loops);
 });
 
-test("a band across a circle runs along two arcs of it: one entity, two portions, two twin arcs — and the file says so", async () => {
+test("a band across a circle, its lines' ends held on the rim, runs along two arcs of it: one entity, two portions, two twin arcs — and the file says so", async () => {
   await loadKernel();
   const m = new Model(3);
   const t = tiltedFrame(m);
   const c = ring(m, t, 20, 15, 10);
+  // Each line's ends on the rim (bug 88: a line with a free end closes no
+  // loop, and the band between two such would be no region of its own).
   const across = [10, 20].map((v) => {
-    const ends = [t.at(0, v), t.at(40, v)].map((w) => m.addPoint(w).name);
-    for (const p of ends) onPlane(m, p, t.name);
+    const dx = Math.sqrt(100 - (v - 15) ** 2);
+    const ends = [t.at(20 - dx, v), t.at(20 + dx, v)].map((w) => m.addPoint(w).name);
+    for (const p of ends) onCircle(m, p, c);
     return m.addLine(ends[0], ends[1]).name;
   });
   assert.equal(m.solve().solved, true);
@@ -345,7 +354,7 @@ test("a band across a circle runs along two arcs of it: one entity, two portions
   const f = m.featureOf(extrudeProfile(m, profileOf(m, all, band), 8), "extrude");
   const arcs = f.loops[0].filter((x): x is Portion => typeof x !== "string" && x.name === c);
   assert.equal(arcs.length, 2);
-  assert.equal(materialised(m, f.name).length, 4);
+  assert.equal(materialised(m, f.name).length, 0);
   assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)!.kind).sort(), ["arc", "arc", "line", "line"]);
   assert.equal(m.solve().solved, true);
   const once = save(m);
@@ -380,30 +389,51 @@ test("a region cut by Ts is extruded between the held points it already had — 
   assert.equal(m.solve().solved, true);
 });
 
-// "Owned" meant "taken by del" until linked profiles; nothing is taken now,
-// so the crossing the extrude made stays as the one made by hand does.
-test("a crossing materialised by hand — pt(on(_, l1), on(_, l5)) — is a T to the extrude: named, not made by it — and del leaves both", async () => {
+// The owner's words the rule is built on: *"The whole point of this exercise is
+// a no assumptions CAD system. No assumptions about user intent."* A line drawn
+// across a face with a free end closes no loop, so the two cells it splits the
+// face into are inside and outside the same loops; which one a press means is
+// nobody's to guess, and the press says so. A point held on both edges where
+// they cross — pt(on(_, l1), on(_, l5)) — is a T, the person's, and closes
+// the loop; the extrude names it and makes nothing.
+test("a free line across a plate: a press on either half is refused in words; a point held on both edges where they cross closes the half, and the extrude names it and makes nothing", async () => {
   await loadKernel();
-  const { m, t, lines, across } = plate();
-  const x = m.addPoint(t.at(15, 0)).name;
-  pointOnLine(m, x, lines[0]);
-  pointOnLine(m, x, across);
+  const m = new Model(3);
+  const t = tiltedFrame(m);
+  const corners: [number, number][] = [[0, 0], [40, 0], [40, 30], [0, 30]];
+  const { lines } = polygon(m, t, corners);
+  const ends = [t.at(15, -10), t.at(15, 40)].map((w) => m.addPoint(w).name);
+  for (const p of ends) onPlane(m, p, t.name);
+  const across = m.addLine(ends[0], ends[1]).name;
+  m.solve();
+  const [entities, relations, journal] = [m.entities.size, m.relations.size, m.journal.length];
+  assert.throws(() => extrude(m, lines[3], 10), /cannot be told from .* A line with a free end closes no loop: hold its ends on the edges it crosses/);
+  assert.equal(m.entities.size, entities);
+  assert.equal(m.relations.size, relations);
+  assert.equal(m.journal.length, journal);
+  assert.equal(m.features.size, 0);
+  // The Ts, by hand: now each half is a loop of real points.
+  const ts = [t.at(15, 0), t.at(15, 30)].map((w, i) => {
+    const x = m.addPoint(w).name;
+    pointOnLine(m, x, lines[i === 0 ? 0 : 2]);
+    pointOnLine(m, x, across);
+    return x;
+  });
   m.solve();
   const f = m.featureOf(extrude(m, lines[3], 10), "extrude");
-  const made = materialised(m, f.name);
-  assert.equal(made.length, 1, "only the top crossing is made");
-  assert.ok(f.names.includes(x) && !f.owns.includes(x));
+  assert.deepEqual(materialised(m, f.name), [], "nothing made at the Ts");
+  for (const x of ts) assert.ok(f.names.includes(x) && !f.owns.includes(x), `${x} is named, not owned`);
   del(m, f.name);
-  assert.ok(m.entities.has(x));
-  assert.ok(m.entities.has(made[0]), "the crossing it made is a point held on both edges, and stays");
-  assert.equal(m.relationsNaming(made[0]).filter((r) => r.op === "pointOnLine").length, 2, "with its two holds");
+  for (const x of ts) {
+    assert.ok(m.entities.has(x), `${x} stays`);
+    assert.equal(m.relationsNaming(x).filter((r) => r.op === "pointOnLine").length, 2, "with its two holds");
+  }
 });
 
-test("the caps and walls are drawn between the points as they are now: drag the line across, and the cap follows its crossings", async () => {
+test("the caps and walls are drawn between the points as they are now: drag the line across, and the cap follows its Ts along the edges", async () => {
   await loadKernel();
-  const { m, t, points, lines, ends, holds } = plate();
+  const { m, t, points, lines, ends, holds, ts: [x1] } = plate();
   const f = m.featureOf(extrude(m, lines[3], 10), "extrude");
-  const [x1] = materialised(m, f.name);
   const corners = (kind: "base" | "lid") => featureFaces(m, f, 4).find((x) => x.kind === kind)!.outlines[0]
     .map((p) => local(t, p).map((c) => Math.round(c * 1e6) / 1e6 + 0).join(",")).sort();
   assert.deepEqual(corners("base"), ["0,0,0", "0,30,0", "15,0,0", "15,30,0"]);
@@ -420,13 +450,12 @@ test("the caps and walls are drawn between the points as they are now: drag the 
   assert.equal(featureFaces(m, f, 4).filter((x) => x.kind === "wall").length, 4);
 });
 
-test("a revolve of a split half about the line that cut it: crossings made, end twins turned in closed form, set swings them, the file round-trips", async () => {
+test("a revolve of a split half about the line that cut it: nothing made at the Ts, end twins turned in closed form, set swings them, the file round-trips", async () => {
   await loadKernel();
-  const { m, t, lines, across } = plate();
+  const { m, t, lines, across, ts: [x1, x2] } = plate();
   const quarter = Math.PI / 2;
   const f = m.featureOf(revolve(m, lines[1], across, quarter), "revolve");
-  const [x1, x2] = materialised(m, f.name);
-  assert.ok(x1 && x2, "both crossings made");
+  assert.deepEqual(materialised(m, f.name), [], "a cut keeps no points of its own");
   assert.deepEqual(f.loops[0].map((x: ProfileMember) => memberName(x)), [lines[0], lines[1], lines[2], across]);
   assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(m.solve().solved, true);
@@ -449,23 +478,23 @@ test("a revolve of a split half about the line that cut it: crossings made, end 
   const once = save(m);
   assert.equal(save(open(once)), once);
 
-  // A whole turn makes its crossings too — its surface is swept between them.
+  // A whole turn makes nothing at the Ts either — its surface is swept between them.
   const n = plate();
   const g = n.m.featureOf(revolve(n.m, n.lines[1], n.across), "revolve");
-  assert.equal(materialised(n.m, g.name).length, 2);
+  assert.equal(materialised(n.m, g.name).length, 0);
   assert.deepEqual(g.twins, []);
   assert.ok(featureFaces(n.m, g, 4).length > 0);
 });
 
 test("refused before anything is made: a split half crossing its axis leaves no point, no hold, no entry", async () => {
   await loadKernel();
-  const { m, t, lines } = plate();
+  const { m, t, lines, ts } = plate();
   // A short line clear of the plate, above it, whose line runs through the
   // left half at u = 8: it cuts no edge, so the halves are as they were.
   const axis = m.addLine(m.addPoint(t.at(8, 50)).name, m.addPoint(t.at(8, 60)).name).name;
   assert.equal(m.solve().solved, true);
   const [journal, size, rels] = [m.journal.length, m.entities.size, m.relations.size];
-  assert.throws(() => revolve(m, lines[3], axis), new RegExp(`the profile ${lines[0]}\\[p1→${lines[0]}×l5\\],.* crosses the axis ${axis}`));
+  assert.throws(() => revolve(m, lines[3], axis), new RegExp(`the profile ${lines[0]}\\[p1→${ts[0]}\\],.* crosses the axis ${axis}`));
   assert.equal(m.entities.size, size, "no point made at the crossings");
   assert.equal(m.relations.size, rels);
   assert.equal(m.journal.length, journal);

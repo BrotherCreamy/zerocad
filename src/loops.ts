@@ -1935,3 +1935,18 @@ export function insideLoop(model: Model, loop: Loop, world: number[]): boolean {
   if (off > 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)))) return false;
   return inside(outlineOf(model, loop), toPlane(loop.plane, world));
 }
+
+/**
+ * Whether a world point lies *on* `loop`'s outline, to the same tolerance —
+ * where inside and outside meet, and `insideLoop` answers by a hair. A
+ * sample taken there decides nothing (regions.ts, `cellInside`): a square
+ * drawn along a plate's edge has every point of that side on the plate's
+ * outline, and the side's midpoint says the square is outside it.
+ */
+export function onLoop(model: Model, loop: Loop, world: number[]): boolean {
+  const tol = 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
+  const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
+  if (off > tol) return false;
+  const x = toPlane(loop.plane, world);
+  return outlineOf(model, loop).some((piece) => distanceTo(piece, x) <= tol);
+}

@@ -22,7 +22,7 @@ import { Model } from "../src/model.ts";
 import { dist, fix } from "../src/relations/basic.ts";
 import { onCircle, parallel, pointOnLine } from "../src/relations/geometry.ts";
 import { rotated, rotation, translated } from "../src/relations/pattern.ts";
-import { del, extrude, revolve, set, standsFor } from "../src/operations.ts";
+import { del, extrude, regionValue, revolve, set, standsFor } from "../src/operations.ts";
 import { chamfer, circular, extend, linear, mirror, offset, patternNames, trim, walkChain } from "../src/sketchedit.ts";
 import { cutsOf } from "../src/sketchgeom.ts";
 import { open, save } from "../src/persist.ts";
@@ -76,6 +76,14 @@ function seg(m: Model, a: number[], b: number[]): string {
   return m.addLine(m.addPoint([...a, ...z]).name, m.addPoint([...b, ...z]).name).name;
 }
 
+/** A line from a new point to a new point held on `line` — a T at its far end. */
+function segOnto(m: Model, a: number[], b: number[], line: string): string {
+  const z = m.dim === 3 && a.length === 2 ? [0] : [];
+  const end = m.addPoint([...b, ...z]).name;
+  pointOnLine(m, end, line);
+  return m.addLine(m.addPoint([...a, ...z]).name, end).name;
+}
+
 /** Everything a model holds, as text — "nothing changed" is this not changing. */
 const text = (m: Model) => save(m, false);
 
@@ -99,7 +107,11 @@ test("trim across a profile under an extrude regenerates the solid onto the face
   const m = new Model(3);
   const { l } = rect(m, 0, 0, 40, 30);
   const e1 = m.featureOf(extrude(m, l[0], 10), "extrude");
-  const cut = seg(m, [20, -10], [20, 40]);
+  // The cutter's far end held on the top edge (bug 88): the piece left must
+  // close as a loop of real points for the region to be it — the trim ends
+  // l1 on the cutter, and the cutter ends on l3; a free far end would leave
+  // the piece bounded by a crossing, which closes nothing (the test below).
+  const cut = segOnto(m, [20, -10], [20, 30], l[2]);
   const before = m.journal.length;
   const out = trim(m, l[0], [30, 0, 0]);
   assert.deepEqual(out, [l[0]]);
@@ -126,20 +138,29 @@ test("trim across a profile under an extrude regenerates the solid onto the face
   replays(m);
 });
 
-test("a second trim at a crossing the extrude made real ends the curve at that point, which is the sketch's now: nothing redundant, and deleting the solid keeps the edge", () => {
+// Before bug 88 the first trim's regeneration made the top edge's crossing a
+// point of its own, held on both lines, and the second trim ended the edge at
+// it. A cut keeps no points now: the piece the first trim leaves is bounded by
+// a crossing, so no loop of real points closes round it and the region says
+// its loop is gone; the second trim ends the top edge on the cutter too, the
+// piece closes, and the trim tells the region (`reclosedInRegions`).
+test("a trim by a cutter with a free far end leaves the solid's region open — bounded by a crossing — and a second trim of the far edge closes it again: nothing redundant, and deleting the solid keeps the edges", () => {
   const m = new Model(3);
   const { l } = rect(m, 0, 0, 40, 30);
   const e1 = extrude(m, l[0], 10);
-  seg(m, [20, -10], [20, 40]);
-  trim(m, l[0], [30, 0, 0]);
-  // The regeneration made the top edge's crossing a point of its own, held on both lines.
-  const made = m.featureOf(e1).owns.filter((n) => m.entities.get(n)?.kind === "point" && near(m.coords(n), [20, 30, 0]));
-  assert.equal(made.length, 1, "the crossing the extrude made real");
+  const cut = seg(m, [20, -10], [20, 40]);
+  const notes: string[] = [];
+  trim(m, l[0], [30, 0, 0], undefined, undefined, notes);
+  assert.ok(m.features.has(e1), "the solid's record stays");
+  assert.throws(() => regionValue(m, m.featureOf(e1).region!), /rg1's loop l1–l4 is gone/, "its region's loop no longer closes");
+  assert.deepEqual(m.featureOf(e1).owns.filter((n) => m.entities.get(n)?.kind === "point" && near(m.coords(n), [20, 30, 0])), [],
+    "no point made at the crossing");
   trim(m, l[2], [30, 30, 0]);
-  const [p] = made;
-  assert.ok(m.line(l[2]).refs.includes(p), "the top edge ends at that point");
-  assert.ok(!m.featureOf(e1).owns.includes(p), "and the solid no longer owns it");
-  assert.ok(![...m.relations.values()].some((r) => r.op === "pointOnLine" && r.args[0] === p && r.args[1] === l[2]), "its hold on the edge it ends went");
+  const p = m.line(l[2]).refs.find((q) => near(m.coords(q), [20, 30, 0]))!;
+  assert.ok(p, "the top edge ends on the cutter");
+  assert.ok([...m.relations.values()].some((r) => r.op === "pointOnLine" && r.args[0] === p && r.args[1] === cut), "held there");
+  const names = m.featureOf(e1).loops[0].map((x) => (typeof x === "string" ? x : x.name));
+  assert.deepEqual([...new Set(names)].sort(), [cut, l[0], l[2], l[3]].sort(), "the solid stands on the piece left");
   solved(m);
   assert.deepEqual(m.diagnose().redundant, [], "nothing said twice");
   const back = replays(m);

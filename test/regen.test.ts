@@ -19,8 +19,8 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model, type ExtrudeFeature, type ProfileMember } from "../src/model.ts";
 import { dist, fix, onPlane } from "../src/relations/basic.ts";
-import { parallel } from "../src/relations/geometry.ts";
-import { REPOINTED, del, extrude, fillet, regen, revolve, set, standsFor } from "../src/operations.ts";
+import { parallel, pointOnLine } from "../src/relations/geometry.ts";
+import { REPOINTED, del, extrude, fillet, regen, revolve, set, standsFor, subtract } from "../src/operations.ts";
 import { open, save, VERSION } from "../src/persist.ts";
 import { findLoops } from "../src/loops.ts";
 import { neocadScope } from "../src/replenv.ts";
@@ -361,7 +361,7 @@ test("regen refuses a name that is no feature, and a feature whose profile is go
   m.retargetLine(lines[1], m.line(lines[1]).refs[0], stray);
   const [record, length, names] = [structuredClone(m.featureOf("e1")), m.journal.length, allNames(m)];
   // Said by the region it stands on, whose first face it is.
-  assert.throws(() => regen(m, "e1"), /rg1's first face l1–l4 is gone — "l1" is in no closed loop parallel to t now/);
+  assert.throws(() => regen(m, "e1"), /rg1's loop l1–l4 is gone — l1 is in no closed loop now/);
   assert.deepEqual(m.featureOf("e1"), record);
   assert.equal(m.journal.length, length);
   assert.deepEqual(allNames(m), names);
@@ -378,16 +378,30 @@ function plate() {
   const corners: [number, number][] = [[0, 0], [40, 0], [40, 30], [0, 30]];
   const { points, lines } = polygon(m, t, corners);
   points.forEach((p, i) => fix(m, p, [...corners[i], 0], t.name));
+  // The line across, past both long edges, with a point held on it and on each
+  // edge where it crosses (bug 88: a cut keeps no points, so the Ts that make
+  // each half a loop of real points are the person's own).
   const across = () => {
     const ends = [t.at(15, -10), t.at(15, 40)].map((w) => m.addPoint(w).name);
     ends.forEach((p, i) => { onPlane(m, p, t.name); fix(m, p, [15, i === 0 ? -10 : 40, 0], t.name); });
-    return m.addLine(ends[0], ends[1]).name;
+    const line = m.addLine(ends[0], ends[1]).name;
+    const ts = [t.at(15, 0), t.at(15, 30)].map((w, i) => {
+      const p = m.addPoint(w).name;
+      pointOnLine(m, p, lines[i === 0 ? 0 : 2]);
+      pointOnLine(m, p, line);
+      return p;
+    });
+    return { line, ts };
   };
   assert.equal(m.solve().solved, true);
   return { m, t, points, lines, across };
 }
 
-test("regen after a line is drawn across: the crossings made points, the corners beyond the line released with their twins and walls — and a relation on one of those walls with them — the surviving edges' twins re-pointed, not remade", async () => {
+// A line drawn across the plate once split its profile by itself (the crossings
+// made points, the half with the member kept); a region is inside the drawing's
+// closed loops now (bug 88), and the plate's four sides still close, so the
+// solid stays whole until a step says which half — `subtract` of the other.
+test("the right half subtracted after a line is drawn across: the corners beyond the line released with their twins and walls — and a relation on one of those walls with them — the surviving edges' twins re-pointed, not remade; the Ts the person's points", async () => {
   await loadKernel();
   const { m, t, points, lines, across } = plate();
   const [l1, l2, l3, l4] = lines;
@@ -398,17 +412,19 @@ test("regen after a line is drawn across: the crossings made points, the corners
   const onGone = dist(m, ...m.line(gone).refs as [string, string], 10);
   const onStays = dist(m, ...m.line(stays).refs as [string, string], 10);
   const twins = { bottom: e1.twins[0][0]!, right: e1.twins[0][1]!, top: e1.twins[0][2]!, left: e1.twins[0][3]! };
-  const line = across();
+  const { line, ts: [x1, x2] } = across();
   assert.equal(m.solve().solved, true);
-
+  const before = structuredClone(m.featureOf("e1"));
   regen(m, "e1");
+  assert.deepEqual(m.featureOf("e1"), before, "the plate's region is still inside its four sides: a regen changes nothing");
+
+  subtract(m, e1.region!, l2); // the right half: only it has the right side
   const f = m.featureOf("e1", "extrude");
   const outer = f.loops[0];
   // The left half now: the bottom and top edges as far as the line, the line between them, the left side.
   assert.deepEqual(outer.map((x) => (typeof x === "string" ? x : x.name)), [l1, line, l3, l4]);
-  const x1 = (outer[0] as { to: string }).to, x2 = (outer[2] as { from: string }).from;
   assert.deepEqual(outer, [{ name: l1, from: points[0], to: x1 }, { name: line, from: x1, to: x2 }, { name: l3, from: x2, to: points[3] }, l4]);
-  for (const x of [x1, x2]) assert.ok(f.owns.includes(x), `${x} made and owned`);
+  for (const x of [x1, x2]) assert.ok(!f.owns.includes(x) && f.names.includes(x), `${x} is the person's, named and not owned`);
   assert.ok(near(local(t, m.coords(x1)), [15, 0, 0]) && near(local(t, m.coords(x2)), [15, 30, 0]));
   // The corners beyond the line, with their twins and walls, and what was on them.
   for (const p of [points[1], points[2]]) assert.equal(twinOver(m, f.depth, p), undefined, `${p} has left the profile`);
@@ -422,7 +438,9 @@ test("regen after a line is drawn across: the crossings made points, the corners
   assert.equal(f.walls.length, 4);
   assert.equal(m.solve().solved, true);
   lidAt(m, t, f.depth, 10);
-  assert.deepEqual(m.journal.at(-1), { op: "regen", args: ["e1", [["e1", f.loops]]] });
+  const last = m.journal.at(-1)!;
+  assert.equal(last.op, "subtract");
+  assert.deepEqual(last.args[3], [["e1", f.loops]], "the step carries the regeneration it made, resolved");
 
   // The file names the points, never the keys, and reopens to itself.
   const once = save(m);

@@ -108,7 +108,7 @@ test("a rectangle: four twins, four twin edges, four walls, one depth, one featu
   // On a region made for it on the way (docs/plans/regions-as-operations.md):
   // the face first, then the feature on it.
   assert.deepEqual(m.journal.slice(-2), [
-    { op: "region", args: [lines[0], t.name, lines] },
+    { op: "region", args: [lines[0], t.name, lines, null, { inside: [[...lines].sort()], outside: [] }] },
     { op: "extrude", args: ["rg1", 20, t.name, [lines]] },
   ]);
   assert.equal(f.region, "rg1");

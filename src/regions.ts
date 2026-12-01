@@ -44,7 +44,7 @@
 // moves anything.
 
 import { isClosedEntity, memberName, type FeatureEntry, type Model, type Portion, type ProfileMember, type RegionEntry, type RegionStep } from "./model.ts";
-import { closedLoops, findLoops, insideLoop, isVirtual, loopKey, parallel, type Loop, type LoopMember } from "./loops.ts";
+import { closedLoops, findLoops, insideLoop, isVirtual, loopKey, onLoop, parallel, type Loop, type LoopMember } from "./loops.ts";
 import { arcPoint } from "./arcgeom.ts";
 import { curveFrame, curvePath, planeAxes } from "./curveplane.ts";
 import { domain, pointAt } from "./bspline.ts";
@@ -218,9 +218,29 @@ export function depthBelow(all: Loop[], inner: number, outer: number): number {
 export function within(model: Model, all: Loop[], inner: number, outer: number): boolean {
   if (inner === outer) return false;
   if (depthBelow(all, inner, outer) > 0) return true;
-  if (!parallel(all[inner].plane.normal, all[outer].plane.normal)) return false;
-  return all[inner].members.every((m) =>
-    insideLoop(model, all[outer], pointAlong(model, m.name, m.span ? (m.span[0] + m.span[1]) / 2 : 0.5)));
+  if (!coplanarLoops(all[inner], all[outer])) return false;
+  return cellInside(model, all[inner], all[outer]);
+}
+
+/**
+ * How the cells of one sheet nest, for a region's reading: each cell's
+ * smallest container among them — `findLoops`'s own parent where it has one
+ * on the sheet, else the smallest cell of the sheet it lies inside
+ * (`within`), since the tree keeps only what the arrangement cut: a face
+ * that another lies along without crossing it (a revolve's end face laid in
+ * the sketch's plane) has no parent there, and what is inside it would count
+ * as a piece of its own.
+ */
+function sheetParents(model: Model, all: Loop[], sheet: readonly number[]): Map<number, number | null> {
+  const parent = new Map<number, number | null>();
+  for (const i of sheet) {
+    const own = all[i].parent;
+    if (own !== null && sheet.includes(own)) { parent.set(i, own); continue; }
+    const around = sheet.filter((j) => j !== i && Math.abs(all[j].area) > Math.abs(all[i].area) && within(model, all, i, j))
+      .sort((a, b) => Math.abs(all[a].area) - Math.abs(all[b].area));
+    parent.set(i, around.length ? around[0] : null);
+  }
+  return parent;
 }
 
 /** How a set of faces nest: each one's smallest container among them. */
@@ -278,9 +298,35 @@ export function cellInside(model: Model, cell: Loop, loop: Loop): boolean {
     const c = loop.members.find((x) => along(model, m, x));
     if (c) return (m.reversed === c.reversed) === same;
   }
-  const m = cell.members[0];
-  const t = m.span ? (m.span[0] + m.span[1]) / 2 : 0.5;
-  return insideLoop(model, loop, pointAlong(model, m.name, t));
+  // No shared entity: the points of the cell's boundary decide — those not on
+  // the loop's own outline, where a square drawn along a plate's edge has its
+  // whole side (`onLoop`). Two loops of one drawing that share no entity and
+  // no crossing are one inside the other or apart, and every point agrees;
+  // the majority is for the degenerate case of a loop that touches another
+  // tangentially and pokes out past it, which the drawing cuts nowhere.
+  let ins = 0, outs = 0;
+  let first: number[] | null = null;
+  for (const p of samplesOf(model, cell)) {
+    first ??= p;
+    if (onLoop(model, loop, p)) continue;
+    if (insideLoop(model, loop, p)) ins++;
+    else outs++;
+  }
+  if (ins + outs === 0) return insideLoop(model, loop, first!);
+  return ins > outs;
+}
+
+/**
+ * A cell as one of `findLoops`'s lists has it: the same members over the same
+ * spans — what tells "the same cell" across two readings of the drawing (a
+ * profile found by one `findLoops` call, the cached cells of another).
+ */
+export function cellIndex(all: readonly Loop[], cell: Loop): number {
+  const own = all.indexOf(cell);
+  if (own >= 0) return own;
+  const key = (l: Loop) => l.members.map((m) => (m.span ? `${m.name}@${m.span[0].toFixed(9)}-${m.span[1].toFixed(9)}` : m.name)).sort().join(",");
+  const want = key(cell);
+  return all.findIndex((l) => coplanarLoops(l, cell) && key(l) === want);
 }
 
 /** A region's signature, as a step keeps it: the loops it is inside and outside, each as its members' names. */
@@ -343,6 +389,36 @@ export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop)
   const names = new Set(cell.members.map((m) => m.name));
   const outside = sheet.filter((l) => !containing.includes(l) && l.members.some((m) => names.has(m.name)));
   return { inside: innermost.map(sortedNames), outside: outside.map(sortedNames) };
+}
+
+/** A few points along each member of a loop — what a sampling question about it is asked of. */
+function samplesOf(model: Model, loop: Loop): number[][] {
+  const out: number[][] = [];
+  for (const m of loop.members) {
+    for (const f of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+      out.push(pointAlong(model, m.name, m.span ? m.span[0] + f * (m.span[1] - m.span[0]) : f));
+    }
+  }
+  return out;
+}
+
+/**
+ * **The signature of a closed loop given whole** where it is no one cell of
+ * the drawing — a circle drawn across a lid's edge and typed as the profile
+ * `[["c5"]]`, which the edge splits into two cells: inside the loop itself
+ * and the loops wholly round it (a loop it crosses is neither round it nor
+ * inside it), outside nothing. Its cells are every cell inside it, so the
+ * whole circle is cut, as typed.
+ */
+export function loopSignature(model: Model, closed: readonly Loop[], loop: Loop): Signature {
+  const sheet = closed.filter((l) => l !== loop && coplanarLoops(l, loop));
+  const all = cellsOf(model);
+  const namesOf = (l: Loop) => new Set(l.members.map((m) => m.name));
+  const touch = (p: Set<string>, q: Set<string>) => [...p].some((n) => q.has(n))
+    || all.some((c) => c.members.some((m) => p.has(m.name)) && c.members.some((m) => q.has(m.name)));
+  const round = sheet.filter((l) => !touch(namesOf(loop), namesOf(l)) && cellInside(model, loop, l));
+  const innermost = round.filter((l) => !round.some((o) => o !== l && !touch(namesOf(o), namesOf(l)) && cellInside(model, o, l)));
+  return { inside: [sortedNames(loop), ...innermost.map(sortedNames)], outside: [] };
 }
 
 /**
@@ -591,8 +667,7 @@ export function regionValue(model: Model, name: string, all: Loop[] = cellsOf(mo
   const plane = { origin: first.plane.origin, normal: first.plane.normal };
   // The cells in the region's plane; the nesting findLoops read among them.
   const sheet = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], first));
-  const parent = new Map<number, number | null>();
-  for (const i of sheet) parent.set(i, all[i].parent !== null && sheet.includes(all[i].parent) ? all[i].parent : null);
+  const parent = sheetParents(model, all, sheet);
   const inside = new Map<Loop, Map<number, boolean>>();
   const isIn = (i: number, loop: Loop): boolean => {
     let m = inside.get(loop);
@@ -996,8 +1071,7 @@ function evaluateSteps(model: Model, r: RegionEntry, all: Loop[], closed: Loop[]
   const ins = sig.inside.flatMap((n) => findNamed(model, level, n));
   const outs = sig.outside.flatMap((n) => findNamed(model, level, n));
   const sheet = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], cell));
-  const parent = new Map<number, number | null>();
-  for (const i of sheet) parent.set(i, all[i].parent !== null && sheet.includes(all[i].parent) ? all[i].parent : null);
+  const parent = sheetParents(model, all, sheet);
   const cells = new Set(sheet.filter((i) => ins.every((l) => cellInside(model, all[i], l)) && outs.every((l) => !cellInside(model, all[i], l))));
   const named = new Set([...ins, ...outs].map(loopKey));
   return { all, closed, loops: [ins[0] ?? null], parent, cells, plane: { origin: cell.plane.origin, normal: cell.plane.normal }, named };

@@ -35,7 +35,7 @@ import {
   type Loop, type LoopMember,
 } from "./loops.ts";
 import {
-  alignedTo, alike, alikeRefusal, cellInside, cellsArea, cellsOf, closedLoopsOf, depthBelow, faceNames, faceSignature, faceTree, findNamed, keyOf, loopLabel, memberText,
+  alignedTo, alike, alikeRefusal, cellIndex, cellInside, cellsArea, cellsOf, closedLoopsOf, depthBelow, faceNames, faceSignature, faceTree, findNamed, keyOf, loopLabel, loopSignature, memberText, namedLoop,
   pointAlong, regionBoundary, regionMembers, regionValue, signatureLabel, treeDepth, within, type RegionValue, type Signature,
 } from "./regions.ts";
 import { cross3, dot3, lift3, sub3 } from "./vec3.ts";
@@ -1299,7 +1299,7 @@ function givenProfile(model: Model, member: string, frame: string | null | undef
     for (const p of parts) {
       for (const k of ["from", "to"] as const) {
         const v = p[k];
-        if (v !== null && model.entities.get(v)?.kind !== "point") p[k] = null;
+        if (v !== null && !model.entities.has(v)) p[k] = null;
       }
     }
   }
@@ -1360,6 +1360,19 @@ function planSweep(model: Model, profile: Profile, x: Expansion = EXPANSION.extr
   const classOf = joinClasses(model);
   const held = heldOnCurves(model);
   const walked = profile.loops.map((members) => walkLoop(model, classOf, held, members));
+  // A crossing is where two edges meet: a profile that runs along one entity,
+  // then along the same entity again through a vertex that is no point, names
+  // a crossing of that entity with itself — a point the drawing does not have
+  // (a name a file of 25 or below gave one, or a typo), on one edge only.
+  for (const loop of walked) {
+    loop.forEach((w, i) => {
+      const next = loop[(i + 1) % loop.length];
+      if (w.to === null && loop.length > 1 && next.name === w.name) {
+        throw new Error(`"${w.name}" meets only itself where the profile ${loopLabel(profile.loops[walked.indexOf(loop)])} has a vertex that is no point — `
+          + "a crossing is where two edges meet. Name a point of the drawing, or hold one there");
+      }
+    });
+  }
   const toMake: { v: string; edges: string[] }[] = [];
   if (x !== 12) {
     for (const w of walked.flat()) {
@@ -2689,6 +2702,55 @@ function renameInRegions(model: Model, job: Rounding): void {
     }
   }
   model.revision++;
+}
+
+/**
+ * **A trim tells the regions on the edge it shortened which loop that edge is
+ * in now.** A region is inside the loops its signature names, each found
+ * again as the loop those entities form (regions.ts, `findNamed`); a trim
+ * re-points an edge's end onto the curve that cut it, and the loop the edge
+ * was in may close no more — the plate's four sides, one of them now ending
+ * at a line drawn across, do not — while a new one closes through the
+ * trimmed edge and the cutter. Where that leaves exactly one closed loop of
+ * the region's plane running along the trimmed edge, the signature names it
+ * in the old loop's place: what the trim did, said by the one operation that
+ * knows. Where it leaves none (the cutter's far end is free: the piece left
+ * is bounded by a crossing, and a crossing closes nothing), or several, the
+ * signature is left as it was and the region says its loop is gone, until
+ * the drawing closes again — trimming the far edge to the cutter too does.
+ * Returns what undoes it, for a trim that is taken back.
+ */
+export function reclosedInRegions(model: Model, curve: string): () => void {
+  const undo: (() => void)[] = [];
+  let closed: Loop[] | null = null;
+  const closedNow = () => {
+    if (closed === null) {
+      try {
+        closed = closedLoopsOf(model);
+      } catch {
+        closed = [];
+      }
+    }
+    return closed;
+  };
+  for (const r of model.regions.values()) {
+    const first = r.steps[0];
+    if (!first.inside) continue;
+    first.inside.forEach((names, k) => {
+      if (!names.includes(curve) || findNamed(model, closedNow(), names).length) return;
+      const axes = planeAxes(model, r.frame);
+      const hits = closedNow().filter((l) => l.members.some((m) => m.name === curve) && (!axes || parallel(l.plane.normal, axes.n)));
+      if (hits.length !== 1) return;
+      const now = [...new Set(hits[0].members.map((m) => m.name))].sort();
+      first.inside![k] = now;
+      undo.push(() => { first.inside![k] = names; });
+    });
+  }
+  if (undo.length) model.revision++;
+  return () => {
+    for (const u of undo.reverse()) u();
+    if (undo.length) model.revision++;
+  };
 }
 
 /**
@@ -4309,8 +4371,20 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   const member = loops[0].some((m) => memberName(m) === named) ? named : memberName(loops[0][0]);
   const names = (l: ProfileMember[]) => [...new Set(l.map(memberName))];
   const ops = innerOps(model, loops);
-  const cell = cellOf(model, profile);
-  const face = faceSignature(model, closedLoopsOf(model), cell);
+  // The signature: the cell's where the outline is one cell of the drawing;
+  // else, for an outline typed whole that the drawing cuts into several (a
+  // circle across a lid's edge, given as `[["c5"]]`), the loop's own
+  // (`loopSignature`) — whose cells are every cell inside it.
+  let cell: Loop | null = null;
+  let face: Signature;
+  try {
+    cell = cellOf(model, profile);
+    face = faceSignature(model, closedLoopsOf(model), cell);
+  } catch (e) {
+    const own = profile.at ? null : namedLoop(model, names(loops[0]));
+    if (!own) throw e;
+    face = loopSignature(model, closedLoopsOf(model), own);
+  }
   const stepped = new Set(loops.slice(1).map((l) => keyOf(names(l))));
   const sig: Signature = {
     inside: face.inside.filter((l) => !stepped.has(keyOf(l))),
@@ -4320,9 +4394,9 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
     throw new Error(`the face ${loopLabel(loops[0])} is inside no closed loop of the drawing — a region is inside the loops it is pressed in, `
       + "and a face bounded only by crossings is inside none. Hold the edges that make it (a line from edge to edge is held at both ends)");
   }
-  {
+  if (cell) {
     const all = cellsOf(model);
-    const index = all.indexOf(cell);
+    const index = cellIndex(all, cell);
     const others = index < 0 ? [] : alike(model, all, closedLoopsOf(model), index, sig);
     if (others.length) throw new Error(alikeRefusal(all, index, others));
   }

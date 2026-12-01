@@ -38,7 +38,7 @@ import {
 import { addBSpline, checkBSpline, pathCurveOf, type BSplineEntity } from "./kinds/spline.ts";
 import { domain, nearestParam, subCurve, type BSpline } from "./bspline.ts";
 import {
-  REPOINTED, baseCorner, canOpen, cornerCut, del, featuresTouching, givenRegenerated, regenerateAfter, regenerateNamed, regenerateOpen,
+  REPOINTED, baseCorner, canOpen, cornerCut, del, featuresTouching, givenRegenerated, reclosedInRegions, regenerateAfter, regenerateNamed, regenerateOpen,
   regenerateRounded, regenerationRefusal, shortenLegs, type Regenerated,
 } from "./operations.ts";
 import { extrusionChord } from "./relations/extrusion.ts";
@@ -460,6 +460,8 @@ export function trim(model: Model, curve: string, near: unknown, resolved?: unkn
     const opened: string[] = [];
     try {
       made = applyTrim(model, curve, lo, hi, pieces, undo, ends);
+      // The regions whose loop ran through the trimmed edge: told the loop it closes now (bug 88).
+      undo.push(reclosedInRegions(model, curve));
       if (!given) {
         for (const name of touched) {
           const why = regenerationRefusal(model, [name]);

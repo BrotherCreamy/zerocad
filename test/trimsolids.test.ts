@@ -17,7 +17,7 @@ import { extrude, revolve } from "../src/operations.ts";
 import { fix, onPlane } from "../src/relations/basic.ts";
 import { addSpline } from "../src/relations/spline.ts";
 import { addEllipse } from "../src/kinds/ellipse.ts";
-import { minorAxis } from "../src/relations/geometry.ts";
+import { minorAxis, pointOnLine } from "../src/relations/geometry.ts";
 import { pathCurveOf } from "../src/kinds/spline.ts";
 import { derivs, type BSpline } from "../src/bspline.ts";
 import { trim } from "../src/sketchedit.ts";
@@ -163,10 +163,15 @@ test("the solid follows the elliptical arc: the chord moved, the trimmed ends ri
 test("a trim across the elliptical arc under an extrude regenerates the solid onto the face left, in one typed call; a trim of the spline piece under one likewise", async () => {
   await loadSolver();
   const m = new Model(3);
-  cap(m);
+  const { line: chordLine } = cap(m);
   extrude(m, "el1", 5);
-  // A wall at x = 5: the arc's piece right of it trimmed away, and the chord's.
-  const [a, b] = laid(m, [[5, -20], [5, 20]]);
+  // A wall at x = 5 from the chord up, its foot held on the chord (bug 88):
+  // the piece left must close as a loop of real points — the trim ends the
+  // arc on the wall, the wall ends on the chord — for the region to be it.
+  const [b] = laid(m, [[5, 20]]);
+  const a = m.addPoint([5, 4, 0]).name;
+  onPlane(m, a, "origin");
+  pointOnLine(m, a, chordLine);
   const wall = m.addLine(a, b).name;
   assert.equal(m.solve().solved, true);
   const entries = m.journal.length;
@@ -189,9 +194,12 @@ test("a trim across the elliptical arc under an extrude regenerates the solid on
   assert.equal(save(back), save(m), "it replays");
 
   const n = new Model(3);
-  const { piece } = dome(n);
+  const { piece, line: domeChord } = dome(n);
   extrude(n, piece, 12);
-  const [c, d] = laid(n, [[20, -20], [20, 30]]);
+  const [d] = laid(n, [[20, 30]]);
+  const c = n.addPoint([20, 3, 0]).name;
+  onPlane(n, c, "origin");
+  pointOnLine(n, c, domeChord); // its foot on the chord, as the wall's above
   const cut = n.addLine(c, d).name;
   assert.equal(n.solve().solved, true);
   const before = domeArea(n, piece);

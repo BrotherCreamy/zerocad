@@ -14,7 +14,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model } from "../src/model.ts";
 import { fix, onPlane } from "../src/relations/basic.ts";
-import { parallel } from "../src/relations/geometry.ts";
+import { parallel, pointOnLine } from "../src/relations/geometry.ts";
 import { extrude } from "../src/operations.ts";
 import { placeGlyphs } from "../src/glyphs.ts";
 import { visibleFaces } from "../src/faces.ts";
@@ -156,6 +156,13 @@ test("a profile member that is only part of a longer line is not quiet: most of 
   fix(m, ends[0], [15, -10, 0], t.name);
   fix(m, ends[1], [15, 40, 0], t.name);
   const across = m.addLine(ends[0], ends[1]).name;
+  // A point held on the line and on each edge where they cross (bug 88): the
+  // halves are loops of real points, so the left one is a region of its own.
+  for (const [w, edge] of [[t.at(15, 0), lines[0]], [t.at(15, 30), lines[2]]] as const) {
+    const p = m.addPoint(w).name;
+    pointOnLine(m, p, edge);
+    pointOnLine(m, p, across);
+  }
   assert.equal(m.solve().solved, true);
   const f = m.featureOf(extrude(m, lines[3], 10), "extrude");
   assert.ok(f.loops[0].some((x) => typeof x !== "string" && x.name === across), "the profile runs along part of the crossing line");

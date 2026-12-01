@@ -261,7 +261,7 @@ test("a circle's radius is a kept size: a level line crossing a circle, the cros
   assert.ok(Math.abs(Math.abs(m.coords("p1")[0]) - Math.sqrt(100 - 81)) < 1e-6, `the crossing slid to where a radius-10 circle meets y = 9: ${m.coords("p1")}`);
 });
 
-test("the owner's lens by frames: a circle crossing the plate's edge, the crossings held on it and on the edge, its centre dragged twelve frames and released — the radius 18 to 1e-9 (it grew to 21.46), the crossings on both, the centre under the hand", async () => {
+test("the owner's lens by frames: a circle crossing the plate's edge, nothing holding it there (bug 88), its centre dragged twelve frames and released — the radius 18 to 1e-9 (it grew to 21.46), the centre under the hand, the box unmoved", async () => {
   // The oracle's lens, cut as the Cut tool cuts it (test/oracle/replay.ts).
   const { model: m } = await replay([
     "a = pt(-40, -40, 0)", "b = pt(40, -40, 0)", "c = pt(40, 40, 0)", "d = pt(-40, 40, 0)",
@@ -271,8 +271,12 @@ test("the owner's lens by frames: a circle crossing the plate's edge, the crossi
     'cut([36, 0, 10], -10, "through")',
   ]);
   const centre = m.circular("c1").center;
-  const crossings = [...m.relations.values()].filter((r) => r.op === "onCircle" && r.args[1] === "c1").map((r) => r.args[0] as string);
-  assert.equal(crossings.length, 2, "the cut materialised the two crossings");
+  // The cut made points at the two crossings and held each on the circle and
+  // on the edge, which pinned the circle to the plate's edge; it keeps no
+  // points of its own now (docs/plans/cut-keeps-no-points.md).
+  assert.deepEqual([...m.relations.values()].filter((r) => r.op === "onCircle" && r.args[1] === "c1"), [], "nothing is held on the circle");
+  const cornerNames = ["l1", "l2", "l3", "l4"].map((l) => m.line(l).refs[0]);
+  const corners = cornerNames.map((p) => m.coords(p));
   const c0 = m.coords(centre);
   const by = [-6, 2, 0];
   const work = counting(m);
@@ -288,7 +292,7 @@ test("the owner's lens by frames: a circle crossing the plate's edge, the crossi
   assert.ok(Math.abs(m.radius("c1") - 18) < 1e-9 * 18, `the radius after the release: ${m.radius("c1")}`);
   const target = c0.map((x, i) => x + by[i]);
   assert.ok(Math.hypot(...m.coords(centre).map((x, i) => x - target[i])) < 1e-6, `the centre under the hand: ${m.coords(centre)} for ${target}`);
-  for (const p of crossings) assert.ok(offCircle(m, p, "c1") < 1e-6 && offLine(m, p, "l6") < 1e-6, `${p} is on the circle and on the edge`);
+  cornerNames.forEach((p, i) => assert.ok(Math.hypot(...m.coords(p).map((x, k) => x - corners[i][k])) < 1e-6, `${p} did not move`));
   assert.equal(m.problem.solve().iterations, 0, "settled");
 });
 

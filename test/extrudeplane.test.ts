@@ -74,7 +74,7 @@ test("typed extrude on a frameless rectangle makes no frame: it runs along the o
   assert.equal(m.defaultFrame, null);
   // The face's region, made on the way, then the feature on it — one line typed.
   assert.deepEqual(m.journal.slice(before).map((j) => j.op), ["region", "extrude"]);
-  assert.deepEqual(m.journal.at(-2)!.args, [lines[0], "origin", lines]);
+  assert.deepEqual(m.journal.at(-2)!.args, [lines[0], "origin", lines, null, { inside: [[...lines].sort()], outside: [] }]);
   assert.deepEqual(m.journal.at(-1)!.args, ["rg1", 12, "origin", [lines]]);
   assert.equal(m.solve().solved, true);
   lidAlong(m, "e1", [0, 0, 12]);

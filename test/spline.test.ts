@@ -315,7 +315,7 @@ test("deleting a spline takes its own equations with it; deleting a through-poin
 
 test("save and open: the current version, the spline replayed with its equations, its control points and an onspline's parameter restored", async () => {
   await loadKernel();
-  assert.equal(VERSION, 25);
+  assert.equal(VERSION, 26);
   const m = new Model(2);
   const pts = wavy(m);
   addSpline(m, pts);
