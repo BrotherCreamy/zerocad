@@ -1,6 +1,7 @@
 # Plan: a cut keeps no points of its own
 
-**Status: spec** (2026-12-01). From the owner's file and two screenshots of
+**Status: built** (2026-12-01, `claude/cut-keeps-no-points`; see *As built*
+at the end for where reality differed). From the owner's file and two screenshots of
 2026-12-01: he moved the circle of a notch cut inward, expecting a round
 hole, and instead the box tilted, stretched from 26 × 35 to 38 × 96, the
 radius grew from 12 to 20, and the notch never became a hole. *"This
@@ -99,3 +100,74 @@ open question of 2026-12-01: least change in coordinates, a stated order,
 or refusal). With crossings no longer pinning the circle to the box this
 scenario no longer arises, but the question stands for free bodies in
 general and is filed in TODO's decisions needed.
+
+## As built (2026-12-01)
+
+**The rule, as it stands in the code.** A region's first step carries its
+signature — `inside`, `outside`, each a list of loops by their entities'
+names — read where it was pressed (`regions.ts`, `faceSignature`): of the
+drawing's closed loops in that plane (cut at Ts and joins, never at
+crossings), the innermost it was inside of, and of those it was outside of
+the ones sharing an entity with its cell. A named loop is found again as
+the loop its entities form on their own (`namedLoop`), so a line later
+drawn across the plate does not take the plate's region away; a corner
+since rounded falls back to the drawing's loops made of those names and
+more. The region is the cells with that signature (`regionValue`), and a
+feature's outline is its region's boundary as the drawing stands
+(`featureOutline`), aligned to the record so the kernel's face names hold.
+
+**Format 26, not 25.** The spec preferred reading the old entry and
+ignoring the names. The `region` entry had to change shape — the signature
+is what the region *is*, and a replay must be handed it rather than read it
+off seeds a loop may not close at — so the version went up:
+`region("l6", "origin", ["l6", "c1"], [36, 0], { inside: [["c1"], ["l5",
+"l6", "l7", "l8"]], outside: [] })`, and an `extrude` entry writes a
+crossing as `null`. A file of 25 or below opens as the spec says: its
+features are expanded once the way their build expanded them (every old
+expansion made the crossings' points, not only 25's), under the names the
+file's later entries hold, and have all of it taken away again; a later
+entry naming one is left out and said (`lastOpen().dropped`). Its regions
+are given their signature off the saved drawing — at open, or, where the
+saved drawing has not got the face yet (the owner's file, saved before bug
+84's fix, has its circle 0.35 off the plate until the first solve), at the
+first read that finds it.
+
+**A press the drawing cannot tell apart is refused.** The spec's stepped
+block has "the T's point being a person's point"; a line drawn across a
+face with a *free* end closes no loop, so the two halves it makes are one
+signature between them, and a press on either is refused in words rather
+than made of the cell under the click. The line tool holds an end that
+lands on an edge, so a line drawn edge to edge makes the Ts by itself.
+Every fixture that drew a free line and expected a half holds the ends
+now. Filed as a decision the owner can veto, with the trim's consequence
+(a trim by a free-ended cutter leaves the solid's region open until the
+far edge is trimmed too; `trim` tells its regions which loop their edge is
+in now).
+
+**The acceptance, measured.** The walkthrough's lens step is the five
+stations, by finger (iPhone 13) and by mouse, each read once the kernel
+has settled, held to its closed form, saved and reopened to the same solid,
+and photographed (docs/images/600–609): the notch; the circle dragged
+inward until wholly on the face, a round hole (`box-through-hole`'s form at
+this radius); back, the notch; clear off the plate, nothing cut — the cut's
+row says *cuts nothing*, the regions list says `rg2 l5–l8 ∩ c1 — empty as
+the drawing stands`, the body is the plain plate; back, the notch. The
+radius holds to 1e-6 throughout. **The box:** its shape holds to 1e-6
+(every side and both diagonals), and its place to 1e-3 — the walkthrough's
+box is a free body, as the owner's was, and drifts about 1e-4 a station in
+the rigid motions nothing holds, under a drag's damped steps; the unit
+test's box has its corners fixed and holds its place to 1e-6
+(test/keptsizes.test.ts). The drags are in the lid's plane, which the
+engine already does for a point held on a plane (bug 83); the old
+24-pixel screen nudge pulled the centre a hair off the lid and the free box
+tilted 0.2 at a corner to meet it — the drag question filed above, seen.
+
+**Mid-drag, the kernel's report is held.** For a frame of a drag the circle
+lags its plane and is off the lid's sheet; the cut "cuts nothing" for that
+frame and the log said so. `sayKernel` says nothing while a drag is in
+flight: a drag's frames are intentions, not the drawing.
+
+**Numbers.** Typecheck 0; unit 2209/2209 (the oracle's fifteen cases among
+them, every bar unchanged); kernel 11/11; the walkthrough gate 6/6; the
+browser suite's count is in the CHANGELOG entry, with the files that changed
+with the rule and why.

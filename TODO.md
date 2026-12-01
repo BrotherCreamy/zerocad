@@ -2434,12 +2434,36 @@ are flagged as such.
     stands, as `loopAt` always was, so two coplanar edges crossing in their
     interiors are cut at a *virtual vertex* (`l1×l5`) for finding regions. A
     line drawn across a rectangle now cuts it in two. The ⚠ is gone: this was
-    the loop policy's one deviation from Onshape. **Since PR 2 (2026-10-22)
+    the loop policy's one deviation from Onshape. ~~**Since PR 2 (2026-10-22)
     `extrude` and `revolve` build a split region**, and that is where a
     crossing finally becomes *held*: the feature materialises each crossing
     its profile runs through as a point held `on` the edges there, so "joined
-    means held" is kept by the feature rather than bent by the finder. See
-    [`docs/plans/regions-split.md`](docs/plans/regions-split.md).
+    means held" is kept by the feature rather than bent by the finder.~~
+    **Rewritten 2026-12-01 (bug 88,
+    [`docs/plans/cut-keeps-no-points.md`](docs/plans/cut-keeps-no-points.md)):
+    a cut keeps no points of its own, and a region split by a crossing
+    extrudes as itself.** The owner: *"The whole point of this exercise is a
+    no assumptions CAD system. No assumptions about user intent."* The points
+    a cut made at its crossings, held `on` both curves, said what the person
+    never had — *the circle shall always cross this edge, here* — so his
+    notch could never become a hole. Now a feature over a crossing makes
+    nothing there: no point, no hold, no twin, no wall; its outline is found
+    again from where the curves are every time it is drawn or built, and a
+    crossing's far end is drawn where the sweep puts it. **A region is a
+    signature**, read where it was pressed: of the drawing's closed loops in
+    that plane (cut at Ts and joins, never at crossings), the innermost it was
+    inside of and those sharing an entity with its cell that it was outside
+    of; the region at any later time is the cells with that signature, each
+    named loop found again as the loop its entities form on their own. The
+    lens is "inside the circle and inside the lid's outline": wholly on the
+    face it is the disc, halfway off the lens, clear of the plate empty and
+    the cut *cuts nothing*, in those words. **A line with a free end closes no
+    loop**, so the two halves it splits a face into are one signature between
+    them and a press on either is refused, in words, until its ends are held
+    on the edges (a line drawn edge to edge is) — the T's point being the
+    person's. "Joined means held" is kept by the finder now and bent by
+    nothing. See [`docs/plans/regions-split.md`](docs/plans/regions-split.md)
+    for the cutting.
   - ~~**A component whose joined edges cross reports no loops.**~~ *Retired
     with the above (2026-10-21).* Cut at every crossing, no two pieces cross,
     so the faces are the regions the drawing shows: the lopsided bow-tie this
@@ -3237,11 +3261,13 @@ are flagged as such.
          boss.~~ **Moot (2026-11-03):** an extrude makes no lid frame
          ([`docs/plans/no-lid-frame.md`](docs/plans/no-lid-frame.md)), so a
          boss has nothing floating off it. (Register: sketch on a face.)
-      3. **Deleting a feature takes what it owns, across features**: the first
+      3. ~~**Deleting a feature takes what it owns, across features**: the first
          step of a stepped block owns the shared crossing points, so deleting
          it takes the second step's walls there; `regen` cascades the same
          way. The alternative is that a surviving feature inherits a shared
-         crossing. (Register: regions split, PR 2.)
+         crossing. (Register: regions split, PR 2.)~~ **Moot (2026-12-01,
+         bug 88):** a cut keeps no points of its own, so there is no shared
+         crossing point to own; the stepped block's Ts are the person's.
       4. **A clause in the wrong slot is refused only after the entity is
          made** (`circ(oncircle(_, "p1"))` makes the circle, then `onCircle`
          refuses). A kind check before anything is made is possible from the
@@ -3253,6 +3279,35 @@ are flagged as such.
          (fully inside the viewport; turning column/row against the edge it
          meets). Spec: [`docs/plans/toolbar-icons-docking.md`](docs/plans/toolbar-icons-docking.md).
          **Built** (2026-10-22) — see Done.
+
+- [ ] **Which thing moves when a drag could be met in several ways** (the
+      owner's open question of 2026-12-01, filed from
+      [`docs/plans/cut-keeps-no-points.md`](docs/plans/cut-keeps-no-points.md)).
+      A free box with a circle's centre held on its lid: a drag of the centre
+      that leaves the lid's plane can be met by moving the centre, by tilting
+      the box, or by refusing. Today the solver splits it by least squares
+      (the hand's pull is a weak residual, the box's relations are not, so
+      the free box tilts a little — 0.2 at the corners for the walkthrough's
+      old 24-pixel nudge). With the cut's crossings no longer pinning the
+      circle to the box the owner's scenario no longer arises — the
+      walkthrough's stations drag in the lid's plane and hold every corner to
+      1e-6 — but the question stands for free bodies in general: least change
+      in coordinates, a stated order (the thing under the hand first, then
+      what holds it, then the rest), or a refusal when the hand asks what the
+      relations cannot give without moving something else. Shipped: least
+      squares, as it always was.
+- [ ] **A trim by a cutter whose far end is free leaves the solid unbuilt**
+      (2026-12-01, bug 88's consequence, a default you can veto). A region is
+      inside the drawing's closed loops; a line drawn across a plate with a
+      free end closes none, so after `trim` of one edge back to it the piece
+      left is bounded by a crossing and the solid's region says its loop is
+      gone — until the far edge is trimmed to the cutter too, when the piece
+      closes and the trim tells the region (`reclosedInRegions`). Before, the
+      first trim alone rebuilt the solid onto the piece, by materialising the
+      crossing. The alternative is for the trim to hold the cutter's far end
+      on the edge it crosses — a relation the person did not ask for, which
+      is the assumption this package took out. Shipped: the solid waits for
+      the drawing to close, and the organiser's row says why.
 
 ## Next up
 
@@ -3750,7 +3805,10 @@ are flagged as such.
     - [ ] **A profile that is a piece of longer lines has no twins** (a
           region split by a crossing): the lid's relations are missing
           there, and its shape follows through the extrusion alone, as every
-          lid did before this.
+          lid did before this. *Since bug 88 a portion bounded by a crossing
+          has no twin member at all (`twins` holds `null`): its far end is
+          drawn where the sweep puts it, since a cut keeps no points of its
+          own and there is nothing to re-point a twin at.*
     - [ ] **Two corners joined by `coin` share one lid point**, so the
           `coin` has no twin and, the extrude deleted, the lid is the one
           with a shared corner. An extrude that made a lid point per base
@@ -6293,6 +6351,17 @@ extended the way `defineTool` extends the tool registry would close it.
 
 ## Done
 
+- [x] **A cut keeps no points of its own** (2026-12-01, bug 88,
+      [`docs/plans/cut-keeps-no-points.md`](docs/plans/cut-keeps-no-points.md),
+      marked built, every deviation in its *As built*). The owner moved a
+      notch's circle inward expecting a round hole and the box bent instead:
+      the points the cut had made at its crossings, held `on` both curves,
+      pinned the circle to the edge. A feature over a crossing makes nothing
+      there now; a region is a signature — inside these closed loops, outside
+      those — read where it was pressed and found again from where the curves
+      are. Format 26. The walkthrough's lens step is the owner's scenario by
+      stations, by finger and by mouse: a round hole, the notch, nothing cut,
+      the notch (docs/images/600–609). Open: the two decisions above.
 - [x] **Solids on SMLib** (2026-11-04). The owner: *"I find it impossible to
       make anything beyond an extruded shape. fix this so I can create
       complex parts"*. Spec:

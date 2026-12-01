@@ -990,6 +990,12 @@ async function main() {
    * never in place of the verdict, which is the solver's.
    */
   function sayKernel() {
+    // A drag's frames are intentions, not the drawing (ARCHITECTURE.md, the
+    // kernel's `extra` residuals): a circle pulled across a plate's lid lags
+    // its plane by a hair for a frame, is off the lid's sheet for that frame,
+    // and its cut "cuts nothing" until the next — true of the frame, not of
+    // anything the person did. Said once the hand lifts, if it is still so.
+    if (engine.dragging.length) return;
     const { lines } = solidBodies.report();
     const said = lines.join("\n");
     if (said === solidSaid) return;

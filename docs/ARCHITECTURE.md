@@ -149,13 +149,38 @@ two coplanar edges that cross are cut at a **virtual vertex**, a vertex no
 entity is, named by the edges through it (`l1×l5`). A loop's members then walk
 *portions* of their entities (`from`/`to` a point or a crossing, and a `span`),
 each as long as the loop lets it be, so a drawing with no Ts or crossings reads
-exactly as it did. What may *keep* a crossing is a feature, never this module:
-`extrude` and `revolve` materialise each crossing their profile runs through as
-a point held `on` every edge the profile bounds there, before they twin
-anything — an operation's job, and the line between the two layers
-(`docs/plans/regions-split.md`). A crossing's key is a place along an edge
-that the next drag can renumber, so it is never journalled; once
-materialised, the crossing is a held point, a T, to every later question.
+exactly as it did. **Nothing keeps a crossing** (`docs/plans/cut-keeps-no-points.md`,
+bug 88): a feature whose outline runs through one makes no point there, no
+relation holding one on either curve, no twin at the far end and no wall —
+the crossing is a place on the drawing, found again from where the curves are
+every time the feature is drawn or built (`regions.ts`, `featureOutline`).
+Until 2026-12-01 `extrude` and `revolve` *materialised* each crossing as a
+point held `on` both edges before twinning anything, and those relations,
+made by the operation, said what the person never had — that the circle shall
+always cross this edge, here — so a notch's circle could not be pulled onto
+the face: the free plate bent instead. A crossing's key is a place along an
+edge that the next drag can renumber, so it is never journalled: a profile
+writes a crossing as `null`.
+
+A **region** (`regions.ts`, below the solids and the faces, above this module)
+is a *signature*, read where it was pressed: of the drawing's closed loops in
+that plane — the cells cut at Ts and joins but not at crossings
+(`findLoops(model, { crossings: false })`) — the innermost it was inside of
+and, of those it was outside of, the ones sharing an entity with its cell.
+The region at any later time is the set of cells with that signature, each
+named loop found again as the loop its entities form on their own
+(`namedLoop`: the drawing read as if it had those entities and no others, so
+a line later drawn across the plate does not take its region away) or, failing
+that, as the drawing's loops made of those names and more (a corner since
+rounded). So the owner's lens is *inside the circle and inside the lid's
+outline*: move the circle wholly onto the face and that set is the whole
+disc, a round hole; halfway off and it is the lens; clear off the plate and
+it is empty, the cut cuts nothing and the organiser's row says so. No
+tie-break, no area, no count. A press the drawing cannot tell from another
+cell — the two halves of a face a free-ended line splits are inside and
+outside the same loops — is refused in words: hold the line's ends on the
+edges, and each side is a loop of its own. The one operation that re-points
+an edge, `trim`, tells the regions on it which loop that edge is in now.
 
 `faceplane.ts` sits beside `loops.ts`: given a loop and the line of sight, the
 three of its points a plane to draw on it is made of — pure, and read by the
@@ -554,17 +579,23 @@ the live geometry each frame and stored nowhere. That is the one-model decision
 carried into solids: a lid is geometry a sketch can be constrained against, and
 `set` on its depth re-solves it like any dimension, because it is one.
 
-**A profile member is a whole entity or a portion of one between two real
-points** (`Portion` in `model.ts`) — the region a crossing or a T cut out.
-The portion's ends are points by the time anything is twinned (crossings
-materialised, see the loops paragraph above), and it is drawn between those
-points as they are each frame, never over the `span` loops.ts found at hover
+**A profile member is a whole entity or a portion of one between two
+vertices** (`Portion` in `model.ts`) — the region a crossing or a T cut out.
+A T's vertex is a point, the person's, held on the edge; a crossing's is
+`null` in the record and the journal (`{"name":"c1","from":null,"to":null}`),
+since where it is belongs to the drawing. A portion between two real points
+twins to a line between their twins, or an arc about the twinned centre; a
+portion that runs to a crossing has no twin member (`twins` holds `null`
+there) and no wall, and is drawn — cap, wall and sweep — from the live
+outline (`featureOutline`), never over the `span` loops.ts found at hover
 time: a span is a snapshot, and a cap drawn over one would stay behind when
-the line that cut the region was dragged. The journal entry names the points
-the expansion itself made — known only after its body ran, so `asOperation`
-may take its arguments as a function — and a replay meeting a vertex the model
-has no point by makes it under that name: the same "not a point means a
-crossing" test loops.ts reads a vertex by.
+the line that cut the region was dragged. The depth is measured from a real
+vertex or centre and its twin (`anchorPoint`: the circle's centre for a lens
+of circles). A file of format 25 or below carries the points its build made
+at the crossings and the relations on them; opened, its features are
+expanded that way once, under those names, and then have all of it taken
+away again (`unmaterialise`), so a later entry of the file that named one is
+left out and said (`lastOpen().dropped`), and the file opens.
 
 **A revolve keeps real only what can be real.** No finite set of entities is a
 surface of revolution, so a revolve makes no walls: its record names the profile
@@ -2697,9 +2728,8 @@ until the next action went unrecorded.
 
 ## Why there is an end-to-end suite
 
-Eighty-seven bugs so far were invisible to the unit tests and obvious within seconds
-of running the app (the eighty-seventh to the oracle of parts, which asks the
-question a browser does — is this the solid the drawing describes? — headlessly):
+Eighty-eight bugs so far were invisible to the unit tests and obvious within seconds
+of running the app (the eighty-seventh to the oracle of parts, which asks the question a browser does — is this the solid the drawing describes? — headlessly; the eighty-eighth to the owner, in two screenshots):
 
 1. a status readout that went stale, so a conflict could be introduced from
    the command line while the header still read `SOLVED`;
@@ -3248,6 +3278,25 @@ question a browser does — is this the solid the drawing describes? — headles
    passes and its `known_failure` is dropped, and the walkthrough's lens step
    presses Cut on the plate a second time and holds the kernel to the plate
    less the lens less that cut, not the lens prism alone.
+88. A notch's circle cannot be moved onto the face. The owner, 2026-12-01,
+   dragged the circle of a notch cut inward expecting a round hole; the box
+   tilted and stretched from 26 × 35 to 38 × 96, the radius grew from 12 to
+   20, and the notch never became a hole. *"This doesn't make sense."* The
+   cause was a rule, not the solver: a cut whose outline ran through a
+   crossing *materialised* it — made a point there held `on` the edge and
+   `oncircle` the circle (`p10`, `p11` with `r8`–`r11` in his file), twinned
+   it to the far end and measured the depth from it — and those four
+   relations, made by the operation, said *the circle shall always cross this
+   edge, here*. Pushed inward, the only things that could give were the
+   radius and the free box. Every unit test passed; it was obvious in two
+   screenshots. **Fixed** (docs/plans/cut-keeps-no-points.md): a cut keeps
+   no points of its own, and a region is a signature — inside these closed
+   loops, outside those — read where it was pressed, so the lens is "inside
+   the circle and inside the lid's outline" and becomes the whole disc when
+   the circle is pulled onto the face, the lens again halfway off, and empty
+   (the row says *cuts nothing*) when the circle is clear of the plate.
+   Format 26; an older file's crossing points are made once under their
+   names and taken away again, and whatever named them is left out and said.
 
 None of these are mathematics. They are all *assembly*. Hence `npm run
 test:e2e`, and hence the expectation that anything touching the app is checked

@@ -10,6 +10,21 @@ etc).
 
 ## What's working right now
 
+- **A cut keeps no points of its own** (2026-12-01,
+  docs/plans/cut-keeps-no-points.md, bug 88, format 26): a feature whose
+  outline runs through a crossing makes nothing there — no point, no hold,
+  no twin, no wall; the crossing is found again from where the curves are
+  (`regions.ts`, `featureOutline`). **A region is a signature**, read where
+  it was pressed: inside these closed loops, outside those, each found again
+  as the loop its entities form on their own (`namedLoop`). The owner's lens
+  is `rg2 = l5–l8 ∩ c1`: wholly on the face it is a round hole, halfway off
+  the notch, clear of the plate empty and the cut's row says *cuts nothing*.
+  A press the drawing cannot tell from another cell (the halves of a face a
+  free-ended line splits) is refused in words. An older file's crossing
+  points are made once under their names and taken away again, and whatever
+  named them is left out and said. The walkthrough's lens step is the
+  owner's scenario by stations (docs/images/600–609). Details in *Features
+  over split regions* below.
 - **Shell** (2026-11-30, docs/plans/shell.md): a body hollowed inward to a
   wall, faces left open. `shell("e1", 2, ["e1.lid"])` — the body, the wall,
   the faces by their written names (`e1.lid`, `e1.base`, `e1:l2`; a place
@@ -2559,42 +2574,49 @@ replacing) the system Node other projects on this machine may depend on.
   overlap is not a crossing; a 30 × 30 grid of crossing lines costs 31 ms a
   hover. *Spec:* [`docs/plans/regions-split.md`](docs/plans/regions-split.md).
 - **Features over split regions** (`operations.ts`'s `extrude`, `revolve`,
-  `profileOf`, `extrudeProfile` (new), `materialise`, `walkLoop`; `Portion` and
-  `ProfileMember` in `model.ts`; `faces.ts`'s `portionPath`; `portionAngles` in
-  `arcgeom.ts`; `persist.ts` `VERSION` 8) — the second half of
-  `regions-split`. A region cut out by a crossing or a T extrudes and revolves
-  as the preview outlined it: a plate with a line across it is a stepped block
-  from one sketch, a lens of two crossing circles a lens-shaped solid. A
-  profile member is a whole entity's name or a **`Portion`** `{name, from, to}`
-  between two **real points** in the entity's own direction. Before anything
-  is twinned, every crossing the profile runs through is **materialised**: a
-  point seeded at the crossing and held `on` (`oncircle` on curves) every edge
-  the profile bounds there, owned by the feature; a T's point is already real
-  and the feature only names it, as does a later feature on the other side of
-  the line, which finds the materialised point held on both edges. Twins per
-  joined class, a twin line or arc per portion between the twins of its ends,
-  walls per vertex; a revolve's end twins likewise, and a whole turn
-  materialises too (its surface is swept between those points). Caps, walls
-  and sweeps draw a portion between its two points **as they are now**, never
-  over the span found at hover time. **The journal** names the points:
-  `extrude("l4", 10, "f1", [[{"name":"l1","from":"p1","to":"p10"},…,"l4"]])`,
-  read after the body (`asOperation` takes its args as a function), and a
-  replay that meets a vertex the model has no point by makes it under that
-  name; a vertex spelled with `×` that is no point is refused, so no key is
-  ever kept. Bare names still mean whole members: a version-7 file reads as
-  before, and one claiming 7 with a portion in it is refused at its step.
-  `checkRevolve` measures a portion over its own part, so a half revolves
-  about the line that cut it. `ls()` and the hover tag name portions as
-  `loops()` does (`l1[p1→p10]`); `set`, `del` both ways and the hover `· eN`
-  carry over, a materialised point deleting as a twin in its position does.
-  772 unit tests, 263 e2e. *Known and deliberate:* deleting the first step of
-  a stepped block takes the second's record and its walls on the shared
-  crossings (the twin rule); the two steps' walls along the shared line
-  overlap, which loops.ts reads as no region, so the riser between the steps is
-  drawn but is no loop to sketch on; a replay seeds a materialised point at a
-  placeholder that the saved values replace. *Spec:*
-  [`docs/plans/regions-split.md`](docs/plans/regions-split.md).
-- **Feature regeneration** (`operations.ts`'s `regenerateAfter`,
+  `profileOf`, `extrudeProfile`, `walkLoop`, `anchorPoint`; `Portion` and
+  `ProfileMember` in `model.ts`; `regions.ts`'s `featureOutline`; `faces.ts`'s
+  `portionPath`; `portionAngles` in `arcgeom.ts`; `persist.ts` `VERSION` 8,
+  then 26) — the second half of `regions-split`, **rewritten 2026-12-01 so
+  that a cut keeps no points of its own** (docs/plans/cut-keeps-no-points.md,
+  bug 88). A region cut out by a crossing or a T extrudes and revolves as the
+  preview outlined it: a lens of two crossing circles a lens-shaped solid, a
+  plate with a line drawn edge to edge across it (its ends held there, the
+  Ts) a stepped block from one sketch. A profile member is a whole entity's
+  name or a **`Portion`** `{name, from, to}` in the entity's own direction,
+  each end a point's name — a corner or a T, the person's — or **`null` for a
+  crossing**: the feature makes no point there, no hold, no twin and no
+  wall. The crossing is a place on the drawing, found again from where the
+  curves are every time the feature is drawn or built (`featureOutline`, the
+  region's boundary aligned to the record's order); its far end is drawn
+  where the sweep puts it. A portion between two real points twins to a line
+  between their twins or an arc about the twinned centre; one that runs to a
+  crossing has no twin member (`twins` holds `null`). The depth is measured
+  from a real vertex or centre and its twin — a circle's centre for a lens —
+  which is a person's point moved by the depth, holding nothing of the
+  person's where it is (`anchorPoint`). Caps, walls and sweeps draw the live
+  outline. **The journal** writes a crossing as `null`:
+  `extrude("rg2", -10, "origin", [[{"name":"l6","from":null,"to":null},
+  {"name":"c1","from":null,"to":null}]], …)`; a vertex spelled with `×` is
+  refused, so no key is ever kept, and a vertex named that is no entity is a
+  crossing. **Files of format 25 and below** made a point at every crossing,
+  held `on` both edges, twinned and walled, and named them in later entries:
+  opened, every `extrude`/`revolve` entry of such a file is given expansion
+  11 (9 and 10 keep their numbers), which makes those points under their
+  names and takes them away again at once (`unmaterialise`); a later entry
+  that names one is left out and said (`lastOpen().dropped`), and an 11 with
+  nothing to take away is written as today's. The owner's lens file and the
+  oracle's recipes open and build the same volumes. `checkRevolve` measures
+  a portion over its own part, so a half revolves about the line that cut
+  it; `ls()` and the hover tag name portions as `loops()` does (`l1[p1→p10]`,
+  `c1[×→×]`). *Known and deliberate:* a portion bounded by crossings has no
+  twin to put a relation on; the two steps' walls along a shared line
+  overlap, which loops.ts reads as no region, so the riser between the steps
+  is drawn but is no loop to sketch on; a free-ended line across a face
+  closes no loop, so the halves it makes are no regions until its ends are
+  held (TODO.md, decisions needed). *Spec:*
+  [`docs/plans/regions-split.md`](docs/plans/regions-split.md), then
+  [`docs/plans/cut-keeps-no-points.md`](docs/plans/cut-keeps-no-points.md).
   `rebuildFeature`, `refoundProfile`, `regen` (new) and the end of `fillet`;
   `Model.rewriteFeature` (new); `persist.ts` `VERSION` 9, `regen` in the replay
   table and `translate`'s version-8 fillet; `replenv.ts`) — **a feature's

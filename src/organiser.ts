@@ -209,7 +209,7 @@ export function organiserSections(model: Model, selection: readonly string[] = [
     // **A cut whose region is empty as the drawing stands cuts nothing** (docs/
     // plans/cut-keeps-no-points.md): the owner's circle pulled clear of the
     // plate. Said in those words, not as a refusal — nothing is wrong.
-    const nothing = why !== undefined && why.startsWith("it cuts nothing");
+    const nothing = why !== undefined && why.includes("it cuts nothing");
     return {
       name: f.name, detail: nothing ? "cuts nothing" : why ? "not built" : (mode === "new" ? f.kind : `${f.kind} · ${mode}`) + state, count: f.owns.length, eye, eyeCommand: eyeCommand(f.name, eye),
       tapCommand: `select(${quoted(f.name)})`, selected: lit(f.owns.filter((n) => !model.hidden.has(n))),

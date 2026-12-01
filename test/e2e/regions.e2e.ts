@@ -87,7 +87,10 @@ async function green(u: number, v: number): Promise<boolean> {
 
 let journal = 0;
 
-test("on a tilted sketch: a rectangle from the tool, and a line across it from the line tool, past both edges", async () => {
+/** The two points held on the line across and on the edge it crosses — the Ts, the person's (bug 88). */
+let ts: string[] = [];
+
+test("on a tilted sketch: a rectangle from the tool, a line across it from the line tool past both edges, and a point held where it crosses each", async () => {
   const at = (p: number[]) => `pt(${p.join(", ")})`;
   await app.type(`go = ${at(G_O)}; gx = ${at(onG(20, 0))}; gy = ${at(onG(0, 20))}; g = plane(go, gx, gy)`);
   assert.equal((await app.repl("defaultFrame()")).value, "f1");
@@ -99,6 +102,27 @@ test("on a tilted sketch: a rectangle from the tool, and a line across it from t
   await clickAt(...await app.screenOf(onG(45, 55)));
   await app.page.press("#cmd", "Escape");
   await app.page.waitForTimeout(150);
+  const drawn = await app.model();
+  assert.equal(drawn.lines.length, 5, "four sides and the line across");
+  // A line with a free end closes no loop, and a cut keeps no points of its
+  // own (docs/plans/cut-keeps-no-points.md): the halves it makes are inside
+  // and outside the same closed loops until a point is held where it crosses
+  // each edge — the point tool at the crossing, whose snap holds the point on
+  // both lines (the line tool does the same when a click lands on an edge).
+  const across = drawn.lines[4].name;
+  const [bottom, top] = [drawn.lines[0].name, drawn.lines[2].name];
+  const pointsBefore = Object.keys(drawn.points).length;
+  await app.type("point");
+  await clickAt(...await app.screenOf(onG(45, 10)));
+  await clickAt(...await app.screenOf(onG(45, 40)));
+  await app.page.press("#cmd", "Escape");
+  await app.page.waitForTimeout(150);
+  ts = Object.keys((await app.model()).points).slice(pointsBefore);
+  assert.equal(ts.length, 2, `two Ts: ${ts}`);
+  for (const [t, edge] of [[ts[0], bottom], [ts[1], top]] as const) {
+    const rels = (await app.repl(`rels("${t}")`)).value as string[];
+    assert.ok(rels.some((r) => r.includes(`on ${t} ${edge}`)) && rels.some((r) => r.includes(`on ${t} ${across}`)), `${t} held on both: ${rels.join(" | ")}`);
+  }
   // Closer, and clear of the panels, so the pictures show what a hover shows.
   await app.type("zoom(2.5)");
   const [cx, cy] = await app.screenOf(onG(50, 25));
@@ -106,15 +130,17 @@ test("on a tilted sketch: a rectangle from the tool, and a line across it from t
   const centred = await app.screenOf(onG(50, 25));
   assert.ok(Math.hypot(centred[0] - 700, centred[1] - 330) < 1, `the rectangle's middle is drawn at ${centred}`);
   const m = await app.model();
-  assert.equal(m.lines.length, 5, "four sides and the line across");
   assert.equal(await app.status(), "SOLVED");
+  for (const [x, v] of [[ts[0], 10], [ts[1], 40]] as const) {
+    const p = inG(m.points[x]);
+    assert.ok(Math.hypot(p[0] - 45, p[1] - v, p[2]) < 1e-6, `${x} where the line crosses v = ${v}: ${p}`);
+  }
 
   // loops() says two regions, each bounded by parts of the edges the line
-  // crosses and the part of the line between them — 15 × 30 and 25 × 30.
+  // crosses and the part of the line between the Ts — 15 × 30 and 25 × 30.
   const listed = (await app.repl("loops()")).value as string[];
   assert.equal(listed.length, 2, listed.join(" | "));
-  const across = m.lines[4].name;
-  assert.ok(listed.every((l) => l.includes(`${across}[`) && l.includes("×")), listed.join(" | "));
+  assert.ok(listed.every((l) => l.includes(`${across}[${ts[0]}→${ts[1]}]`)), listed.join(" | "));
   const areas = listed.map((l) => Number(l.match(/area ([\d.]+)/)![1]));
   assert.ok(Math.abs(areas[0] - 450) < 1e-3 && Math.abs(areas[1] - 750) < 1e-3, `areas ${areas}`);
   journal = (await app.model()).journalOps.length;
@@ -129,7 +155,7 @@ test("extrude armed, each half hovered: the green outline runs to the crossing a
   assert.ok(await green(37, 10), "the left half's bottom edge is outlined");
   assert.ok(!(await green(60, 10)), "the bottom edge past the crossing is not");
   assert.ok(!(await green(70, 25)), "nor is the far side");
-  assert.ok(await green(45, 25), "the line between the crossings is an edge of this half");
+  assert.ok(await green(45, 25), "the line between the Ts is an edge of this half");
   assert.ok(!(await green(45, 0)), "and the line's stub outside the rectangle is an edge of nothing");
 
   await moveTo(...await app.screenOf(onG(60, 25)));
@@ -152,7 +178,7 @@ async function saved(): Promise<string> {
   return r.value as string;
 }
 
-type Member = string | { name: string; from: string; to: string };
+type Member = string | { name: string; from: string | null; to: string | null };
 interface SeenFeature { name: string; loops: Member[][]; walls: string[]; owns: string[]; names: string[]; depth: string; pairs: [string, string][]; value: number }
 
 /** The app's extrudes, with each depth's base/twin pairs read off its relation. */
@@ -179,14 +205,14 @@ async function lidAt(f: SeenFeature, depth: number): Promise<void> {
   }
 }
 
-/** The points a feature made at crossings: the ends of its portions that it owns. */
+/** The points a feature made at crossings: the ends of its portions that it owns — none, since bug 88. */
 const crossingsOf = (f: SeenFeature) =>
-  [...new Set(f.loops.flat().flatMap((m) => (typeof m === "string" ? [] : [m.from, m.to])))].filter((p) => f.owns.includes(p));
+  [...new Set(f.loops.flat().flatMap((m) => (typeof m === "string" ? [] : [m.from, m.to])))].filter((p) => p !== null && f.owns.includes(p));
 
 let beforeSteps = "";
 let x1 = "", x2 = "";
 
-test("a click in the right half extrudes that half — its walls stop at the line, the crossings made points held on both edges", async () => {
+test("a click in the right half extrudes that half — its walls stop at the line, between the person's Ts, nothing made there", async () => {
   beforeSteps = await saved();
   await app.type('arm("extrude", { depth: 20 })');
   await clickAt(...await app.screenOf(onG(60, 25)));
@@ -198,17 +224,14 @@ test("a click in the right half extrudes that half — its walls stop at the lin
   assert.equal(f.name, "e1");
   const m = await app.model();
   const across = m.lines[4].name;
-  [x1, x2] = crossingsOf(f);
-  assert.ok(x1 && x2, `two crossings made points: ${JSON.stringify(f.loops)}`);
-  for (const [x, v] of [[x1, 10], [x2, 40]] as const) {
-    const at = inG(m.points[x]);
-    assert.ok(Math.hypot(at[0] - 45, at[1] - v, at[2]) < 1e-6, `${x} where the line crosses v = ${v}: ${at}`);
-  }
+  [x1, x2] = ts;
+  assert.deepEqual(crossingsOf(f), [], `a cut keeps no points of its own: ${JSON.stringify(f.loops)}`);
+  assert.ok(f.names.includes(x1) && f.names.includes(x2) && !f.owns.includes(x1) && !f.owns.includes(x2), "the Ts are named, not owned");
   const rels = (await app.repl(`rels("${x1}")`)).value as string[];
   assert.ok(rels.some((r) => r.includes(`on ${x1} ${across}`)), rels.join(" | "));
   assert.equal(await app.status(), "SOLVED");
   await lidAt(f, 20);
-  // The journal entry names the points, never the crossing keys.
+  // The journal entry names the points, never a crossing key.
   const entry = (await app.model()).journalOps.at(-1);
   assert.equal(entry, "extrude");
   assert.ok(!(await saved()).includes("×"), "no key in the file");
@@ -217,14 +240,14 @@ test("a click in the right half extrudes that half — its walls stop at the lin
   await shot("right-step");
 });
 
-test("the left half, armed shallower: a second step from the same sketch, standing on the first one's crossings", async () => {
+test("the left half, armed shallower: a second step from the same sketch, standing on the same Ts", async () => {
   await app.type('arm("extrude", { depth: 10 })');
   await clickAt(...await app.screenOf(onG(37, 25)));
   await confirmAndRelease(app);
   const all = await features();
   assert.equal(all.length, 2, (await app.log()).split("\n").slice(-3).join(" | "));
   const g = all[1];
-  assert.deepEqual(crossingsOf(g), [], "nothing more made: the crossings are points held on both edges now");
+  assert.deepEqual(crossingsOf(g), [], "nothing made: the Ts are the person's points held on both edges");
   assert.ok(g.names.includes(x1) && g.names.includes(x2));
   assert.equal(await app.status(), "SOLVED");
   await lidAt(g, 10);
@@ -251,27 +274,28 @@ test("set the shallow step's depth live: its lid moves, the tall one does not; o
   await lidAt((await features())[1], 10);
 });
 
-test("one Ctrl+Z at a time takes each step away whole — crossings and all — and Ctrl+Shift+Z brings them back", async () => {
+test("one Ctrl+Z at a time takes each step away whole and Ctrl+Shift+Z brings them back — the Ts, the person's, stay", async () => {
   const after = await saved();
   await key("Control+z");
   assert.equal((await features()).length, 1);
   await key("Control+z");
   assert.equal((await features()).length, 0);
-  assert.equal(await saved(), beforeSteps, "back to the sketch, byte for byte: no crossing point left behind");
+  assert.equal(await saved(), beforeSteps, "back to the sketch, byte for byte");
   await key("Control+Shift+z");
   await key("Control+Shift+z");
   assert.equal(await saved(), after);
 });
 
-test("save and open: the same file back, byte for byte, both steps in it, the crossings under the names they had", async () => {
+test("save and open: the same file back, byte for byte, both steps in it, between the Ts under the names they had", async () => {
   const file = await saved();
-  assert.ok(JSON.parse(file).version >= 8, "portions came in with version 8");
+  assert.ok(JSON.parse(file).version >= 26, "a cut keeps no points: version 26");
   await app.type(`open(${JSON.stringify(file)})`);
   assert.equal(await app.status(), "SOLVED");
   assert.equal(await saved(), file);
   const all = await features();
   assert.deepEqual(all.map((f) => [f.name, f.value]), [["e1", 20], ["e2", 10]]);
-  assert.deepEqual(crossingsOf(all[0]), [x1, x2]);
+  assert.deepEqual(crossingsOf(all[0]), []);
+  assert.ok(all[0].names.includes(x1) && all[0].names.includes(x2));
   await shot("stepped-reopened");
 });
 
@@ -314,8 +338,11 @@ test("a lens: two crossing circles from the circle tool, the lens between them e
   assert.equal(all.length, 3, (await app.log()).split("\n").slice(-3).join(" | "));
   const lens = all[2];
   assert.deepEqual(lens.loops[0].map((x) => (typeof x === "string" ? x : x.name)).sort(), rings.map((c) => c.name).sort());
-  assert.equal(crossingsOf(lens).length, 2);
-  assert.equal(lens.walls.length, 2);
+  // Two crossings, no points made at them and no walls there (bug 88): the
+  // lens is inside both circles, found again wherever they are.
+  assert.equal(crossingsOf(lens).length, 0);
+  assert.equal(lens.walls.length, 0);
+  assert.ok(lens.loops[0].every((x) => typeof x !== "string" && x.from === null && x.to === null), `each arc runs crossing to crossing: ${JSON.stringify(lens.loops)}`);
   assert.equal(await app.status(), "SOLVED");
   await lidAt(lens, 15);
   await app.page.press("#cmd", "Escape");

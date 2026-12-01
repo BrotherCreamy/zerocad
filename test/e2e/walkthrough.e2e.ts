@@ -27,7 +27,7 @@
 // the log, settled exactly (bug 85: the finger's nudge used to leave the
 // release stalled at 3.5e-7 and the kernel refusing a frame).
 //
-// NEOCAD_E2E_SHOTS keeps the pictures (docs/images/561–568); look at them.
+// NEOCAD_E2E_SHOTS keeps the pictures (docs/images/561–568 and 600–609); look at them.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -261,8 +261,10 @@ interface Reading {
   heldOn: Record<string, string[]>;
   pars: [string, string][];
   byKind: Record<string, number>;
-  /** How far the worst point held `on` a circle or a line is off it: the lens's crossings, after a nudge. */
+  /** How far the worst point held `on` a circle or a line is off it — nothing of a cut's, since a cut keeps no points (bug 88). */
   crossings: number;
+  /** The organiser's rows, each its name and what it says: `e2 cuts nothing`, `rg2 l5–l8 ∩ c1 — empty as the drawing stands`. */
+  rows: string[];
 }
 
 async function read(a: AppContext): Promise<Reading> {
@@ -312,6 +314,7 @@ async function read(a: AppContext): Promise<Reading> {
       pars: [...m.relations.values()].filter((r: any) => r.op === "parallel").map((r: any) => [r.args[0], r.args[1]] as [string, string]), // eslint-disable-line @typescript-eslint/no-explicit-any
       byKind,
       crossings,
+      rows: Array.from(document.querySelectorAll("#organiser .orow")).map((r) => `${r.querySelector(".oname")?.textContent ?? ""} ${r.querySelector(".odetail")?.textContent ?? ""}`.trim()),
     };
   });
 }
@@ -427,7 +430,7 @@ for (const device of ["iPhone", "mouse"] as const) {
     ...(device === "mouse" ? {} : { device: "iPhone 13" }),
     init: { fn: platform, arg: device === "mouse" ? { pickers: "stub", share: "none" } : { pickers: "none", share: "stub" } },
   });
-  const n = device === "iPhone" ? { hole: 561, nudged: 562, reopened: 563, lens: 564 } : { hole: 565, nudged: 566, reopened: 567, lens: 568 };
+  const n = device === "iPhone" ? { hole: 561, nudged: 562, reopened: 563, lens: 564, station: 600 } : { hole: 565, nudged: 566, reopened: 567, lens: 568, station: 605 };
 
   test(`${device}: the walkthrough — rectangle, extrude, a circle on the lid, Cut, the hole nudged, undone to blank and redone, saved, reopened the same, nudged again`, async () => {
     const a = await open();
@@ -589,7 +592,7 @@ for (const device of ["iPhone", "mouse"] as const) {
     }
   });
 
-  test(`${device}: the owner's lens — a circle across the edge, Cut through all, the notch nudged: built, no boolean failure, settled exactly (bug 85)`, async () => {
+  test(`${device}: the owner's lens — a circle across the edge, Cut through all, then dragged by stations: a round hole, the notch, nothing cut, the notch — the box unmoved, the radius kept, each saved and reopened the same (bugs 85, 87, 88)`, async () => {
     const a = await open();
     try {
       await ready(a);
@@ -620,37 +623,99 @@ for (const device of ["iPhone", "mouse"] as const) {
       const r = made.radii.c1, d = 40 - made.circles.c1[0];
       assert.ok(d > 0 && d < r, `the circle crosses the edge: centre ${made.circles.c1}, radius ${r}`);
       assert.ok(Math.abs(r - 18) < 0.5, `drawn 18 up from its centre: ${r}`);
-      const segment = r * r * Math.acos(d / r) - d * Math.sqrt(r * r - d * d);
-      const lensArea = Math.PI * r * r - segment;
-      const want = 80 * 80 * T - lensArea * T;
+      const notchVolume = (cx: number) => {
+        const s = 40 - cx; // the chord's distance from the centre: inside the plate while positive
+        const segment = r * r * Math.acos(s / r) - s * Math.sqrt(r * r - s * s);
+        return 80 * 80 * T - (Math.PI * r * r - segment) * T;
+      };
+      const want = notchVolume(made.circles.c1[0]);
       const volume = await kernelVolume(a, "the lens cut");
       assert.ok(Math.abs(volume - want) / want < 1e-3, `the kernel's notch: ${volume}, the closed form ${want}`);
+      // A cut keeps no points of its own (bug 88): nothing is held on the circle or the edge.
+      assert.equal(made.byKind.point, 10, `the box's eight corners, the circle's centre and its twin — nothing at the crossings: ${JSON.stringify(made.byKind)}`);
+      assert.ok(made.rows.includes("rg2 l5–l8 ∩ c1"), `the regions list: inside the lid and inside the circle — ${made.rows.join(" | ")}`);
+      await shot(a, `${n.station}-${device.toLowerCase()}-the-notch`);
 
-      await h.nudge([30, 0, T], -24, 8);
-      const nudged = await readBuilt(a, "the lens nudged");
-      const log = await a.log();
-      // Bug 85: by finger the release's solve stalled at 3.5e-7 for sixty
-      // iterations and the kernel refused a frame's boolean (subtract failed,
-      // status 1001). Settled exactly now, both hands, nothing refused.
-      for (const refusal of REFUSALS) assert.ok(!log.includes(refusal), `after the nudge: the log says "${refusal}" — ${log.slice(-400)}`);
-      assert.deepEqual([nudged.views, nudged.skipped, nudged.report, nudged.warnRows], [["e1[e1+e2]"], [], [], []], "still built, nothing refused");
-      assertSettled(nudged, "after the nudge");
-      assert.match(nudged.status, /SOLVED/);
-      const slid = Math.hypot(...nudged.circles.c1.map((c, i) => c - made.circles.c1[i]));
-      assert.ok(slid > 2, `the circle moved ${slid} (0.02 by finger before)`);
-      // The radius is dimensioned by nothing, so it stays what it was
-      // (docs/plans/pull-and-press.md; the owner: "if there are no other
-      // constraints on the circle, the radius should stay the same"): the
-      // frames hold it, and the crossings slide along the edge and the circle.
-      // It grew 18 → 20.6 over this nudge, both hands, before.
-      assert.ok(Math.abs(nudged.radii.c1 - r) < 1e-6 * r, `the radius after the nudge: ${nudged.radii.c1}, drawn ${r}`);
-      assert.ok(nudged.crossings < 1e-6, `the crossings are on the edge and on the circle to ${nudged.crossings}`);
+      // **The owner's scenario, by stations** (docs/plans/cut-keeps-no-points.md):
+      // the circle's centre dragged along the lid, the box never touched. Each
+      // station is read once the kernel has settled, held to its closed form,
+      // saved and reopened to the same solid, and photographed. The drag is
+      // in the lid's plane — world point to world point — so nothing asks the
+      // box to move: the question of what moves when a drag could be met in
+      // several ways is the owner's (TODO.md, decisions needed).
+      const KERNEL_FAILURES = ["nothing of the body would be left", "could not be applied", "subtract failed", "not built"];
+      // The stations run from x = 18 to x = 62: the view centred between them,
+      // clear of the panels a phone keeps at its top left.
+      const centre = async (w: number[]) => {
+        const [sx, sy] = await a.screenOf(w);
+        const [W, H] = await a.page.$eval("#cv", (el) => [el.clientWidth, el.clientHeight]);
+        await say(a, `pan(${Math.round(W / 2 - sx)}, ${Math.round(H / 2 - sy)})`);
+      };
+      await centre([40, 0, T]);
+      const station = async (label: string, to: number[], expect: { volume: (cx: number) => number; cut: boolean }, picture: number) => {
+        const before = await read(a);
+        await h.drag(before.circles.c1, to);
+        const now = await readBuilt(a, label);
+        const log = await a.log();
+        for (const failure of KERNEL_FAILURES) assert.ok(!log.includes(failure), `${label}: the log says "${failure}" — ${log.slice(-400)}`);
+        assertSettled(now, label);
+        assert.match(now.status, /SOLVED/);
+        assert.ok(Math.hypot(...now.circles.c1.map((c, i) => c - to[i])) < 0.5, `${label}: the centre under the hand, ${now.circles.c1} for ${to}`);
+        // The radius is dimensioned by nothing, so it stays what it was (pull-and-press.md); the box is linked to the circle by nothing but the plane.
+        assert.ok(Math.abs(now.radii.c1 - r) < 1e-6 * r, `${label}: the radius ${now.radii.c1}, drawn ${r}`);
+        // The box is a free body — four right angles and nothing else, as the
+        // owner drew his: its shape (every side and both diagonals) holds to
+        // 1e-5 and its place to 1e-3. Both drift under a drag's damped steps,
+        // in the motions nothing holds — measured 1.6e-6 on a side and 2e-4 at
+        // a corner over a station — where the owner's box went from 26 × 35 to
+        // 38 × 96 and tilted. With a corner fixed, as the unit test's box is,
+        // the place holds to 1e-6 too (test/keptsizes.test.ts).
+        const spans = (c: number[][]) => [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]].map(([i, j]) => Math.hypot(...c[i].map((x, k) => x - c[j][k])));
+        spans(now.corners).forEach((s, i) => assert.ok(Math.abs(s - spans(made.corners)[i]) < 1e-5, `${label}: the box's shape — span ${i} is ${s}, was ${spans(made.corners)[i]}`));
+        now.corners.forEach((c, i) => assert.ok(Math.hypot(...c.map((x, k) => x - made.corners[i][k])) < 1e-3, `${label}: corner ${i} moved to ${c} from ${made.corners[i]}`));
+        assert.deepEqual(now.features, [["extrude", null, null], ["extrude", "cut", "e1"]], `${label}: the same two features`);
+        if (expect.cut) {
+          assert.deepEqual([now.views, now.skipped, now.report, now.warnRows], [["e1[e1+e2]"], [], [], []], `${label}: built, nothing refused`);
+          assert.ok(now.rows.includes("rg2 l5–l8 ∩ c1"), `${label}: the regions list — ${now.rows.join(" | ")}`);
+        } else {
+          // Nothing cut: the cut's row says so in those words, the regions list says the region is empty, and the body is the plain plate.
+          assert.ok(now.rows.includes("e2 cuts nothing"), `${label}: the cut's row — ${now.rows.join(" | ")}`);
+          assert.ok(now.rows.includes("rg2 l5–l8 ∩ c1 — empty as the drawing stands"), `${label}: the regions list — ${now.rows.join(" | ")}`);
+          assert.ok(now.report.some((l) => l.includes("cuts nothing")), `${label}: the kernel's report — ${now.report.join(" | ")}`);
+        }
+        const v = await kernelVolume(a, label);
+        const form = expect.volume(now.circles.c1[0]);
+        assert.ok(Math.abs(v - form) / form < 1e-3, `${label}: the kernel's body ${v}, the closed form ${form}`);
+        await shot(a, `${picture}-${device.toLowerCase()}-${label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`);
+        // Saved and reopened: the same solid, the circle where it was left.
+        const file = (await a.repl("save()")).value as string;
+        await say(a, `open(${JSON.stringify(file)})`);
+        await a.page.waitForTimeout(600);
+        const back = await readBuilt(a, `${label}, reopened`);
+        assert.ok(Math.hypot(...back.circles.c1.map((c, i) => c - now.circles.c1[i])) < 1e-9, `${label}, reopened: the circle where it was`);
+        assert.equal(back.features.length, 2);
+        const vBack = await kernelVolume(a, `${label}, reopened`);
+        assert.ok(Math.abs(vBack - v) < 1e-6 * Math.max(1, v), `${label}, reopened: the same solid, ${vBack} for ${v}`);
+        assert.equal((await a.repl("save()")).value, file, `${label}: the file reopens to itself`);
+        await say(a, "orbit(0, -1.0); orbit(-0.8, 0); zoom(1.1)");
+        await centre([40, 0, T]);
+        await say(a, 'arm("select")');
+        return now;
+      };
+      // Inward until the circle is wholly on the face: a round hole — the
+      // station the owner expected and never got (the oracle's `box-through-hole`
+      // closed form, at this radius).
+      const hole = await station("the circle dragged inward, a round hole", [18, 0, T], { volume: () => 80 * 80 * T - Math.PI * r * r * T, cut: true }, n.station + 1);
+      assert.ok(hole.circles.c1[0] + r < 40, `wholly on the face: centre ${hole.circles.c1}, radius ${r}`);
+      // Back across the edge: the notch again, at the centre the hand left (`box-edge-lens`'s form).
+      await station("back across the edge, the notch again", [30, 0, T], { volume: notchVolume, cut: true }, n.station + 2);
+      // Clear off the plate: nothing cut, the row says so, the body is the plain plate (`box`'s form).
+      const off = await station("clear off the plate, nothing cut", [62, 0, T], { volume: () => 80 * 80 * T, cut: false }, n.station + 3);
+      assert.ok(off.circles.c1[0] - r > 40, `clear of the plate: centre ${off.circles.c1}, radius ${r}`);
+      // And back on: the notch.
+      const nudged = await station("back on the plate, the notch", [30, 0, T], { volume: notchVolume, cut: true }, n.station + 4);
+      assertSettled(nudged, "after the stations");
       await shot(a, `${n.lens}-${device.toLowerCase()}-the-walkthrough-the-lens-nudged`);
-      await h.undo();
-      const undone = await read(a);
-      assert.ok(Math.hypot(...undone.circles.c1.map((c, i) => c - made.circles.c1[i])) < 1e-6, "undo puts the circle back");
-      assert.ok(Math.abs(undone.radii.c1 - r) < 1e-6 * r, `and the radius: ${undone.radii.c1}`);
-      assertSettled(undone, "after undo");
 
       // Bug 87, in the app: a second Cut press on the plate, outside the lens,
       // took the lens's region — resolved to the lid minus the lens by a count
@@ -673,7 +738,9 @@ for (const device of ["iPhone", "mouse"] as const) {
       assert.deepEqual([second.views, second.skipped, second.report], [["e1[e1+e2+e3]"], [], []], "built, nothing refused");
       const after = log2.slice(log0.length);
       assert.ok(!/extrude\("rg2"/.test(after), `the press did not take the lens's region: ${after.slice(-300)}`);
-      const want2 = want - (80 * 80 - lensArea) * 5;
+      // At the centre the stations left the circle, which is near 30 but a hand's.
+      const wantNow = notchVolume(nudged.circles.c1[0]);
+      const want2 = wantNow - (80 * 80 - (80 * 80 * T - wantNow) / T) * 5;
       const volume2 = await kernelVolume(a, "the second press");
       assert.ok(Math.abs(volume2 - want2) / want2 < 1e-3, `the plate less the lens, less 5 of the lid round it: ${volume2}, the closed form ${want2} (the lens prism alone, 8494, before)`);
       assert.deepEqual(a.pageErrors, []);
