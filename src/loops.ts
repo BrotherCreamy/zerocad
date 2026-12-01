@@ -316,12 +316,13 @@ export function joinClasses(model: Model): Map<string, number> {
 }
 
 /** The lines and arcs that could be part of a loop, and the circles that are one each. */
-function collect(model: Model, classOf: Map<string, number>): { edges: Edge[]; circles: CircleRef[] } {
+function collect(model: Model, classOf: Map<string, number>, only?: ReadonlySet<string>): { edges: Edge[]; circles: CircleRef[] } {
   const edges: Edge[] = [];
   const circles: CircleRef[] = [];
   let order = 0;
   for (const e of model.entities.values()) {
     order++;
+    if (only && !only.has(e.name)) continue;
     // Construction geometry is left out here, at the one door every edge
     // comes in by, so it bounds nothing, cuts nothing and crosses nothing —
     // and every consumer of regions follows without being told.
@@ -1641,15 +1642,19 @@ interface Found {
 /**
  * Every closed loop in the drawing — see the top of the file for what counts.
  * In the order of their earliest-made members. Reads the model and nothing
- * else: journals nothing, names nothing, moves nothing.
+ * else: journals nothing, names nothing, moves nothing. `crossings: false`
+ * cuts nothing where two curves merely cross — the loops of real points only,
+ * which a region's signature is read against (regions.ts). `only` reads the
+ * drawing as if it had those entities and no others: what "the loop these
+ * entities form" means, however the rest of the drawing has changed round it.
  */
-export function findLoops(model: Model, how: { crossings?: boolean } = {}): Loop[] {
+export function findLoops(model: Model, how: { crossings?: boolean; only?: ReadonlySet<string> } = {}): Loop[] {
   const crossings = how.crossings ?? true;
   if (model.dim !== 2 && model.dim !== 3) {
     throw new Error(`loops lie in a plane, in a 2D or 3D model — this one is ${model.dim}D`);
   }
   const classOf = joinClasses(model);
-  const { edges, circles } = collect(model, classOf);
+  const { edges, circles } = collect(model, classOf, how.only);
   const groups = candidatePlanes(model, edges, circles);
   // A construction point cuts no edge it is held on (`Model.isConstruction`): reference, and no vertex of a region.
   const held = heldOnCurves(model).filter((h) => !model.isConstruction(h.point));

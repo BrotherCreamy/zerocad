@@ -56,6 +56,7 @@ import { Dual as D } from "../kernel/dual.ts";
 import { OFFENDING } from "../kernel/problem.ts";
 import { memberName, parseFaceName, wallName, type FaceName, type FeatureEntry, type Model, type ProfileMember } from "../model.ts";
 import { extrusionChord } from "./extrusion.ts";
+import { featureOutline } from "../regions.ts";
 import { planeBasis, unitDuals, type DirectionRef } from "./refs.ts";
 import { axisReader, revolveProfilePlane, turnMatrix } from "./revolution.ts";
 import { dot, vecSub } from "./vec.ts";
@@ -74,10 +75,29 @@ export function parseEdgeName(name: unknown): [string, string] | null {
   return parts.length === 2 && parts.every((p) => p.includes(".")) ? [parts[0], parts[1]] : null;
 }
 
-/** A feature's members flattened loop by loop — the kernel's member numbering — each with its twin. */
-function members(f: FeatureEntry): { base: ProfileMember; twin: string | null }[] {
+/**
+ * A feature's members flattened loop by loop — the kernel's member numbering,
+ * which is of the outline the feature is built from as the drawing stands
+ * (regions.ts, `featureOutline`), each with its twin where the record has one
+ * for that member. The record's own loops where the outline cannot be read.
+ */
+function members(model: Model, f: FeatureEntry): { base: ProfileMember; twin: string | null }[] {
+  let loops: readonly (readonly ProfileMember[])[];
+  try {
+    loops = featureOutline(model, f);
+    if (!loops.length) loops = f.loops;
+  } catch {
+    loops = f.loops;
+  }
+  const twinOf = (m: ProfileMember): string | null => {
+    for (let i = 0; i < f.loops.length; i++) {
+      const k = f.loops[i].findIndex((x) => memberName(x) === memberName(m));
+      if (k >= 0) return f.twins[i]?.[k] ?? null;
+    }
+    return null;
+  };
   const out: { base: ProfileMember; twin: string | null }[] = [];
-  f.loops.forEach((loop, i) => loop.forEach((m, k) => out.push({ base: m, twin: f.twins[i]?.[k] ?? null })));
+  for (const loop of loops) for (const m of loop) out.push({ base: m, twin: twinOf(m) });
   return out;
 }
 
@@ -97,9 +117,9 @@ export type FaceSource =
   };
 
 /** The places in `f`'s profile — the kernel's numbering — whose member is all or part of `entity`. */
-function placesOf(f: FeatureEntry, entity: string): number[] {
+function placesOf(model: Model, f: FeatureEntry, entity: string): number[] {
   const out: number[] = [];
-  members(f).forEach((m, k) => { if (memberName(m.base) === entity) out.push(k); });
+  members(model, f).forEach((m, k) => { if (memberName(m.base) === entity) out.push(k); });
   return out;
 }
 
@@ -126,11 +146,11 @@ export function faceSource(model: Model, name: string): FaceSource | null {
     if (f.kind === "revolve" && f.twins.length === 0) return null;
     return { kind: "cap", feature: f, which: p.role };
   }
-  const all = members(f);
+  const all = members(model, f);
   if (p.entity !== undefined) {
     // One entity may bound a region in several portions; every one of them
     // sweeps the same surface, so the first stands for the wall.
-    const places = placesOf(f, p.entity);
+    const places = placesOf(model, f, p.entity);
     if (!places.length) return null;
     return {
       kind: "wall", feature: f, index: places[0], entity: p.entity,
@@ -172,7 +192,7 @@ export function faceRef(model: Model, name: string): string {
   const p = parseFaceName(name);
   if (!p || p.role !== "member" || p.entity !== undefined) return name;
   const f = model.features.get(p.feature);
-  const m = f ? members(f)[p.member] : undefined;
+  const m = f ? members(model, f)[p.member] : undefined;
   return m ? wallName(p.feature, memberName(m.base)) : name;
 }
 
@@ -186,7 +206,7 @@ export function faceKernelNames(model: Model, name: string): string[] {
   const p = parseFaceName(name);
   if (!p || p.entity === undefined) return [name];
   const f = model.features.get(p.feature);
-  return f ? placesOf(f, p.entity).map((k) => `${p.feature}.m${k}`) : [];
+  return f ? placesOf(model, f, p.entity).map((k) => `${p.feature}.m${k}`) : [];
 }
 
 /** Whether `name` is a face of a feature the model holds, and flat — a cap, or a line's wall. */
@@ -227,14 +247,19 @@ export function capPoints(model: Model, f: FeatureEntry, which: "base" | "lid"):
   const out: string[] = [];
   const base: string[] = [];
   for (const m of f.loops[0] ?? []) for (const p of memberPoints(model, m)) if (!base.includes(p)) base.push(p);
-  if (which === "base") return base;
   const dim = model.relations.get(f.kind === "extrude" ? f.depth : f.angle);
-  const pairs = (dim?.args.slice(f.kind === "extrude" ? 2 : 2) ?? []) as string[];
+  const pairs = (dim?.args.slice(2) ?? []) as string[];
   const twinOf = new Map<string, string>();
-  for (let i = 0; i + 1 < pairs.length; i += 2) if (!twinOf.has(pairs[i])) twinOf.set(pairs[i], pairs[i + 1]);
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    if (model.entities.get(pairs[i])?.kind === "point" && model.entities.get(pairs[i + 1])?.kind === "point" && !twinOf.has(pairs[i])) twinOf.set(pairs[i], pairs[i + 1]);
+  }
+  // An outline with no point of its own (every vertex a crossing) stands on
+  // the pair its depth is measured from (operations.ts, `anchorPoint`).
+  if (!base.length) for (const p of twinOf.keys()) { base.push(p); break; }
+  if (which === "base") return base;
   for (const p of base) {
     const t = twinOf.get(p);
-    if (t !== undefined && model.entities.get(t)?.kind === "point" && !out.includes(t)) out.push(t);
+    if (t !== undefined && !out.includes(t)) out.push(t);
   }
   return out;
 }
@@ -405,12 +430,12 @@ export function edgeSource(model: Model, edge: string): string | null {
   if (!a || !b || a.feature !== b.feature) return null;
   const f = model.features.get(a.feature);
   if (!f || f.kind !== "extrude") return null;
-  const ms = members(f);
+  const ms = members(model, f);
   const wall = a.role === "member" ? a : b.role === "member" ? b : null;
   const other = wall === a ? b : a;
   if (!wall) return null;
   // An edge is the kernel's name, so its walls are places; one written by its entity reads too.
-  const place = (w: FaceName) => (w.entity !== undefined ? placesOf(f, w.entity)[0] ?? -1 : w.member);
+  const place = (w: FaceName) => (w.entity !== undefined ? placesOf(model, f, w.entity)[0] ?? -1 : w.member);
   const m = ms[place(wall)];
   if (!m || typeof m.base !== "string") return null;
   if (other.role === "base") return m.base;

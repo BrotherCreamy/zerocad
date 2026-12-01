@@ -46,7 +46,8 @@
 import { isClosedEntity, memberName, type FeatureEntry, type Model, type Portion, type ProfileMember, type RegionEntry, type RegionStep } from "./model.ts";
 import { closedLoops, findLoops, insideLoop, isVirtual, loopKey, parallel, type Loop, type LoopMember } from "./loops.ts";
 import { arcPoint } from "./arcgeom.ts";
-import { curveFrame, planeAxes } from "./curveplane.ts";
+import { curveFrame, curvePath, planeAxes } from "./curveplane.ts";
+import { domain, pointAt } from "./bspline.ts";
 import { dot3, lift3, sub3 } from "./vec3.ts";
 
 // ---- what the drawing is, cached for a frame ------------------------------------------
@@ -65,6 +66,8 @@ interface Cached {
   cells?: Loop[];
   closed?: Loop[];
   outlines: Map<string, ProfileMember[][]>;
+  /** The loop a signature's named entities form on their own (`namedLoop`), by key; null where they form none, or several. */
+  named: Map<string, Loop | null>;
 }
 
 const cache = new WeakMap<Model, Cached>();
@@ -80,7 +83,7 @@ function cached(model: Model): Cached {
   const key = stateKey(model);
   let c = cache.get(model);
   if (!c || c.key !== key) {
-    c = { key, outlines: new Map() };
+    c = { key, outlines: new Map(), named: new Map() };
     cache.set(model, c);
   }
   return c;
@@ -100,6 +103,37 @@ export function closedLoopsOf(model: Model): Loop[] {
   return c.closed;
 }
 
+/**
+ * **The loop a signature's named entities form on their own** — the drawing
+ * read as if it had those entities and no others (`findLoops`'s `only`). A
+ * region is inside the loop `l1,l2,l3,l4` *is*, not inside whatever cells the
+ * rest of the drawing has since cut it into: a line drawn across the plate
+ * from edge to edge splits its face into two cells, and the plate's region is
+ * still inside the four lines, which still close. Null where they no longer
+ * close (a corner rounded away: the arc is a fifth member, found by
+ * `regionValue` among the drawing's loops instead), or close twice over.
+ */
+export function namedLoop(model: Model, names: readonly string[]): Loop | null {
+  const c = cached(model);
+  const key = keyOf(names);
+  let l = c.named.get(key);
+  if (l === undefined) {
+    if (names.some((n) => !model.entities.has(n))) l = null;
+    else {
+      let loops: Loop[];
+      try {
+        loops = findLoops(model, { crossings: false, only: new Set(names) });
+      } catch {
+        loops = [];
+      }
+      const whole = loops.filter((x) => loopKey(x) === key);
+      l = whole.length === 1 ? whole[0] : null;
+    }
+    c.named.set(key, l);
+  }
+  return l;
+}
+
 // ---- small readers shared with operations.ts -------------------------------------------
 
 /**
@@ -113,8 +147,14 @@ export function pointAlong(model: Model, name: string, t: number): number[] {
     const [a, b] = [model.coords(e.refs[0]), model.coords(e.refs[1])];
     return a.map((x, i) => x + t * (b[i] - x));
   }
-  const f = curveFrame(model, e)!;
-  return arcPoint(f, t * f.sweep);
+  const f = curveFrame(model, e);
+  if (f) return arcPoint(f, t * f.sweep);
+  // A curve laid out by a B-spline: the fraction taken along its parameter
+  // range, as loops.ts cuts it.
+  const path = curvePath(model, e);
+  if (!path) throw new Error(`"${name}" cannot be laid out as it stands, so no point along it can be`);
+  const [lo, hi] = domain(path.curve);
+  return pointAt(path.curve, lo + t * (hi - lo));
 }
 
 /** A face as a step keeps it: the names of the members it runs along, once each. */
@@ -150,10 +190,10 @@ export function signatureLabel(names: readonly string[]): string {
 }
 
 /** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance. */
-export function coplanarLoops(a: Loop, b: Loop): boolean {
+export function coplanarLoops(a: Pick<Loop, "plane"> & { area?: number }, b: Pick<Loop, "plane"> & { area?: number }): boolean {
   if (!parallel(a.plane.normal, b.plane.normal)) return false;
   const off = Math.abs(dot3(sub3(a.plane.origin, b.plane.origin), b.plane.normal));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(a.area)), Math.sqrt(Math.abs(b.area)));
+  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(a.area ?? 0)), Math.sqrt(Math.abs(b.area ?? 0)));
 }
 
 /**
@@ -270,6 +310,108 @@ function sortedNames(loop: Loop): string[] {
   return [...new Set(loop.members.map((m) => m.name))].sort();
 }
 
+/**
+ * **The signature of a face**: the cell's (`cellSignature`), kept to the loops
+ * that bound it.
+ *
+ * - *Inside*: of the loops the cell is inside of, the innermost — those with
+ *   no other of them inside. The lens is inside the circle and inside the
+ *   plate's outline, and neither is inside the other, so both stay; a border
+ *   drawn round the whole sheet holds everything inside the plate already,
+ *   says nothing more, and would make the region's life hang on it.
+ * - *Outside*: of the loops the cell is outside of, those that share an entity
+ *   with the cell's boundary — a loop that crosses the face's outline, since
+ *   what is outside it is part of what the face is. One nested wholly inside
+ *   the face shares none: a face is a loop's whole area until a step names
+ *   what is inside it (operations.ts, `region`). One elsewhere on the sheet
+ *   shares none either, and has nothing to do with this face.
+ */
+export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop): Signature {
+  const sheet = closed.filter((l) => coplanarLoops(l, cell));
+  const containing = sheet.filter((l) => cellInside(model, cell, l));
+  // One containing loop wholly inside another: they share no entity, no cell
+  // of the drawing runs along both (two loops that cross do, where they
+  // cross — the lens runs along the circle and the plate's edge, and
+  // neither of those is inside the other), and a point of the one is inside
+  // the other.
+  const all = cellsOf(model);
+  const namesOf = (l: Loop) => new Set(l.members.map((m) => m.name));
+  const touch = (p: Set<string>, q: Set<string>) => [...p].some((n) => q.has(n))
+    || all.some((c) => c.members.some((m) => p.has(m.name)) && c.members.some((m) => q.has(m.name)));
+  const wholly = (inner: Loop, outer: Loop) => !touch(namesOf(inner), namesOf(outer)) && cellInside(model, inner, outer);
+  const innermost = containing.filter((l) => !containing.some((o) => o !== l && wholly(o, l)));
+  const names = new Set(cell.members.map((m) => m.name));
+  const outside = sheet.filter((l) => !containing.includes(l) && l.members.some((m) => names.has(m.name)));
+  return { inside: innermost.map(sortedNames), outside: outside.map(sortedNames) };
+}
+
+/**
+ * **The cells a signature picks out**, among `all`: those in the plane of its
+ * loops, inside every loop it is inside and outside every one it is outside —
+ * each loop the one its names form (`namedLoop`), or else the loops of the
+ * drawing made of those names and more (a corner since rounded). Null where
+ * a loop it is inside of cannot be found, so the caller says so by name.
+ */
+export function signatureCells(model: Model, all: readonly Loop[], closed: readonly Loop[], sig: Signature,
+                               plane?: Loop["plane"]): { cells: number[]; loops: Loop[] } | null {
+  const loops: Loop[] = [];
+  const ins: Loop[][] = [];
+  for (const names of sig.inside) {
+    const found = findNamed(model, closed, names);
+    if (!found.length) return null;
+    ins.push(found);
+    loops.push(...found);
+  }
+  const outs = sig.outside.flatMap((names) => findNamed(model, closed, names));
+  loops.push(...outs);
+  const first = plane ?? loops[0]?.plane;
+  if (!first) return null;
+  const cells = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], { plane: first })
+    && ins.every((found) => found.some((l) => cellInside(model, all[i], l))) && outs.every((l) => !cellInside(model, all[i], l)));
+  return { cells, loops };
+}
+
+/**
+ * **The cells a press cannot be told from**: those its signature picks out
+ * besides the pressed cell and the cells inside it. A line drawn across a
+ * face with a free end closes no loop, so the two cells it splits the face
+ * into have one signature between them; a region made of either would be
+ * both, and a press there is refused in these words rather than made of
+ * the wrong thing (`region`, operations.ts).
+ */
+export function alike(model: Model, all: Loop[], closed: readonly Loop[], index: number, sig: Signature): number[] {
+  const picked = signatureCells(model, all, closed, sig, all[index].plane);
+  if (!picked) return [];
+  return picked.cells.filter((i) => i !== index && !within(model, all, i, index));
+}
+
+/** The refusal for a press the drawing cannot tell from `others` (`alike`). */
+export function alikeRefusal(all: Loop[], index: number, others: readonly number[]): string {
+  const name = (i: number) => loopLabel(all[i].members.map((m) => m.name));
+  return `the face ${name(index)} cannot be told from ${others.map(name).join(", ")} — a region is inside the drawing's closed loops `
+    + "and outside others, and both faces are inside and outside the same ones. A line with a free end closes no loop: "
+    + "hold its ends on the edges it crosses (a line drawn from edge to edge is), and each side is a loop of its own";
+}
+
+/**
+ * A signature's loop as the drawing stands: the loop its names form on their
+ * own (`namedLoop`); else the loops of the drawing made of those names **and
+ * more** — a corner of it rounded or cut adds an arc or a line to the loop,
+ * and a loop with every recorded member in it is that loop grown, not
+ * another. Empty where no loop has them all.
+ */
+export function findNamed(model: Model, closed: readonly Loop[], names: readonly string[]): Loop[] {
+  const own = namedLoop(model, names);
+  if (own) return [own];
+  const key = keyOf(names);
+  const exact = closed.filter((l) => loopKey(l) === key);
+  if (exact.length) return exact;
+  return closed.filter((l) => {
+    const has = new Set(l.members.map((m) => m.name));
+    return names.every((n) => has.has(n));
+  });
+}
+
 // ---- the chain evaluated -----------------------------------------------------------------
 
 /**
@@ -295,14 +437,116 @@ export interface RegionValue {
   cells: Set<number>;
   /** The plane the region lies in now. */
   plane: { origin: number[]; normal: number[] };
+  /** The keys (`keyOf`) of every loop the region names — its signature's and its steps' — what a click inside is judged against (`regionHolds`). */
+  named: Set<string>;
 }
 
-/** The region's first step, refused without its signature: a file older than 26 whose values are not back yet (persist.ts). */
-function signatureOf(r: RegionEntry, first: RegionStep): Signature {
+/**
+ * The region's first step's signature. A region from a file older than 26 has
+ * none until it is read off the saved drawing (`settleSignature`) — tried here
+ * when it has not been yet, since a file saved mid-settle (the owner's, before
+ * bug 84) can have its circle off its face until the first solve brings it
+ * back, and the first read after that is the first that can tell.
+ */
+function signatureOf(model: Model, r: RegionEntry, first: RegionStep): Signature {
   if (!first.inside || !first.outside) {
-    throw new Error(`${r.name} has no signature yet — it is read once its file's saved drawing is back (persist.ts)`);
+    const sig = settleSignature(model, r.name);
+    if (!sig) {
+      throw new Error(`${r.name} has no signature yet — its first face ${loopLabel(first.face)} is not in the drawing as it stands, `
+        + "and a region from a file older than 26 is read off the face its entry names once it is back");
+    }
+    return sig;
   }
   return { inside: first.inside, outside: first.outside };
+}
+
+/**
+ * **A region from a file older than 26 given its signature**, once the saved
+ * drawing is back (persist.ts, or the first read that finds its face): the
+ * cell its first step's face names — the innermost holding the point it was
+ * pressed at, where it kept one; else, as that build chose, the one made of
+ * exactly the outline a feature on it cut, or the one keeping the most of the
+ * face's names — read against the drawing's closed loops (`faceSignature`),
+ * written into the step and into the `region` entry of the journal that made
+ * it, so the file saved next carries it. Null, and the step left as it is,
+ * where no such cell can be found (the face is not in the drawing): the region
+ * is then refused by name, as that build refused one whose first face was gone.
+ */
+export function settleSignature(model: Model, name: string): Signature | null {
+  const r = model.regionEntry(name);
+  const first = r.steps[0];
+  if (first.inside && first.outside) return { inside: first.inside, outside: first.outside };
+  let all: Loop[];
+  try {
+    all = cellsOf(model);
+  } catch {
+    return null;
+  }
+  const axes = planeAxes(model, r.frame);
+  if (!axes) return null;
+  // The cells with every name of the face — the face as that build saw it,
+  // or the same face with a corner since rounded. A cell with only some of
+  // them is not it: the owner's file, saved before its circle had settled
+  // onto the plate, has the plate's face but not yet the lens the cut names,
+  // and the plate is not the lens.
+  const named = first.face.map(memberName);
+  const whole = all.map((_, i) => i).filter((i) => {
+    const has = new Set(all[i].members.map((m) => m.name));
+    return named.every((n) => has.has(n));
+  });
+  // In the region's plane where any is; a free profile turned off its frame
+  // (the owner's plate, tilted 0.9° off the origin's) is found where it lies.
+  const level = whole.filter((i) => parallel(all[i].plane.normal, axes.n));
+  let mine = level.length ? level : whole;
+  if (mine.length > 1 && first.at) {
+    // The point as the plane now stands, dropped onto each candidate's sheet
+    // (the region's frame may be one the face is only parallel to).
+    const world = axes.origin.map((o, i) => o + first.at![0] * axes.u[i] + first.at![1] * axes.v[i]);
+    const held = mine.filter((i) => {
+      const { origin, normal } = all[i].plane;
+      const off = dot3(sub3(lift3(world), origin), normal);
+      return insideLoop(model, all[i], lift3(world).map((c, k) => c - off * normal[k]));
+    }).sort((a, b) => Math.abs(all[a].area) - Math.abs(all[b].area));
+    if (held.length) mine = [held[0]];
+  }
+  // A feature on the region carries the outline that build cut — the lens
+  // itself, where the count would take the plate round it (bug 87's file,
+  // which has no point): the cell made of exactly those members is its face.
+  // Two cells of the same members (the lens inside the plate and the sliver
+  // of circle outside it) are told apart by the region's own first face, the
+  // one inside the loop that face was in.
+  if (mine.length > 1) {
+    const recorded = model.featuresOnRegion(name).map((f) => keyOf(f.loops[0].map(memberName)));
+    const same = mine.filter((i) => recorded.includes(keyOf(all[i].members.map((m) => m.name))));
+    if (same.length) mine = same;
+  }
+  if (mine.length > 1) {
+    const was = new Set(first.face.map(memberName));
+    const kept = (i: number) => all[i].members.filter((m) => was.has(m.name)).length;
+    const most = Math.max(...mine.map(kept));
+    mine = mine.filter((i) => kept(i) === most);
+  }
+  if (mine.length > 1) {
+    // Still several: the one inside the most closed loops of the sheet — a
+    // cut's face lies inside the body's outline, the sliver beyond it does not.
+    const closed = closedLoopsOf(model);
+    const depth = (i: number) => faceSignature(model, closed, all[i]).inside.length;
+    const deepest = Math.max(...mine.map(depth));
+    mine = mine.filter((i) => depth(i) === deepest);
+  }
+  if (mine.length !== 1) return null;
+  const sig = faceSignature(model, closedLoopsOf(model), all[mine[0]]);
+  if (!sig.inside.length) return null;
+  first.inside = sig.inside;
+  first.outside = sig.outside;
+  // The entry that made the region, found by what it says — a `region` with
+  // this member, plane and face and no signature yet — given the signature.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const entry = model.journal.find((e) => e.op === "region" && e.args.length < 5 && e.args[0] === first.member && e.args[1] === r.frame
+    && same(e.args[2], first.face) && same(e.args[3] ?? null, first.at ?? null));
+  if (entry) entry.args = [first.member, r.frame, first.face, first.at ?? null, sig];
+  model.revision++;
+  return sig;
 }
 
 /**
@@ -316,27 +560,32 @@ export function regionValue(model: Model, name: string, all: Loop[] = cellsOf(mo
                             closed: Loop[] = closedLoopsOf(model)): RegionValue {
   const r = model.regionEntry(name);
   const chain = steps ?? r.steps;
-  const sig = signatureOf(r, chain[0]);
+  const sig = signatureOf(model, r, chain[0]);
   const axes = planeAxes(model, r.frame);
   if (!axes) throw new Error(`"${r.frame}" has collapsed — ${r.name} has no plane for its faces to lie in`);
-  // Each loop by its key — the one parallel to the region's frame where a
-  // key is somehow in several planes, as a free profile turned off its frame
-  // is found wherever it now lies (docs/plans/profiles-held.md).
-  const find = (names: readonly string[]): Loop | null => {
-    const key = keyOf(names);
-    const hits = closed.filter((l) => loopKey(l) === key);
-    if (hits.length <= 1) return hits[0] ?? null;
-    return hits.find((l) => parallel(l.plane.normal, axes.n)) ?? hits[0];
-  };
+  // Each loop by its names (`findNamed`). Several loops grown from one name
+  // and the region inside of it cannot be told apart, and the region says so
+  // rather than choose; a loop it is outside of is outside every one of them.
+  // A free profile turned off its frame is found wherever it now lies
+  // (docs/plans/profiles-held.md).
+  const found = (names: readonly string[]): Loop[] => findNamed(model, closed, names);
   const ins = sig.inside.map((names) => {
-    const l = find(names);
+    const hits = found(names);
+    const level = hits.length > 1 ? hits.filter((l) => parallel(l.plane.normal, axes.n)) : hits;
+    const l = (level.length === 1 ? level : hits).length === 1 ? (level.length === 1 ? level : hits)[0] : null;
     if (!l) {
+      if (hits.length > 1) {
+        throw new Error(`${r.name}'s loop ${signatureLabel(names)} is ${hits.length} loops of the drawing now — `
+          + `${hits.map((x) => loopLabel(x.members.map((m) => m.name))).join("; ")} — and ${r.name} cannot tell which it is inside of`);
+      }
       throw new Error(`${r.name}'s loop ${signatureLabel(names)} is gone — ${names[0]} is in no closed loop now. `
         + `Close the loop again, or del("${r.name}")`);
     }
     return l;
   });
-  const outs = sig.outside.map(find).filter((l): l is Loop => l !== null);
+  const outs = sig.outside.flatMap(found);
+  const named = new Set([...sig.inside, ...sig.outside].map(keyOf));
+  for (const l of [...ins, ...outs]) named.add(loopKey(l));
   const first = ins[0] ?? outs[0] ?? null;
   if (!first) throw new Error(`${r.name}'s signature names no loop of the drawing — ${r.name} lies nowhere`);
   const plane = { origin: first.plane.origin, normal: first.plane.normal };
@@ -355,14 +604,18 @@ export function regionValue(model: Model, name: string, all: Loop[] = cellsOf(mo
   let cells = new Set(sheet.filter((i) => ins.every((l) => isIn(i, l)) && outs.every((l) => !isIn(i, l))));
   const loops: (Loop | null)[] = [first];
   for (const step of chain.slice(1)) {
-    const l = find(step.face.map(memberName));
+    const names = step.face.map(memberName);
+    named.add(keyOf(names));
+    const hits = found(names).filter((l) => coplanarLoops(l, first));
+    const l = hits.length === 1 ? hits[0] : null;
     loops.push(l);
     if (!l) continue;
+    named.add(loopKey(l));
     if (step.op === "subtract") cells = new Set([...cells].filter((i) => !isIn(i, l)));
     else if (step.op === "add") cells = new Set([...cells, ...sheet.filter((i) => isIn(i, l))]);
     else if (step.op === "intersect") cells = new Set([...cells].filter((i) => isIn(i, l)));
   }
-  return { all, closed, loops, parent, cells, plane };
+  return { all, closed, loops, parent, cells, plane, named };
 }
 
 /** The area of a region's cells: each cell's outline less the cells just inside it. */
@@ -400,7 +653,15 @@ export function regionHolds(model: Model, v: RegionValue, world: number[]): bool
     if (!insideLoop(model, v.all[i], world)) continue;
     if (best === null || Math.abs(v.all[i].area) < Math.abs(v.all[best].area)) best = i;
   }
-  return best !== null && v.cells.has(best);
+  if (best === null || !v.cells.has(best)) return false;
+  // Inside a closed loop the region does not name — one drawn since — the
+  // point means that loop, not the region: the region is part of what is
+  // there, but the loop is drawn and nothing more until a step names it.
+  for (const l of v.closed) {
+    if (!coplanarLoops(l, v.all[best]) || v.named.has(loopKey(l))) continue;
+    if (insideLoop(model, l, world)) return false;
+  }
+  return true;
 }
 
 /**
@@ -625,6 +886,45 @@ export function regionMembers(model: Model, all: Loop[], indices: readonly numbe
   return { loops, crossings };
 }
 
+/**
+ * A found loop started and walked as the record's loop sharing members with it
+ * was — from the first of those members, the same way round — so a rounded
+ * corner reads `l1,a1,l2,l3,l4` where the record read `l1,l2,l3,l4`, rather
+ * than wherever findLoops happened to begin. Order, not identity: the walk is
+ * read off the joins either way. What keeps the kernel's numbering of a
+ * feature's walls (`e1.m3`, the third member) the record's, so a face named
+ * by its place is the face the record means.
+ */
+export function alignedTo(loop: ProfileMember[], old: readonly (readonly ProfileMember[])[]): ProfileMember[] {
+  const names = loop.map(memberName);
+  const ref = old.find((o) => o.some((m) => names.includes(memberName(m))));
+  if (!ref) return loop;
+  const order = ref.map(memberName).filter((n) => names.includes(n));
+  const start = names.indexOf(order[0]);
+  const forward = [...loop.slice(start), ...loop.slice(0, start)];
+  const back = [forward[0], ...forward.slice(1).reverse()];
+  const rising = (l: ProfileMember[]) => {
+    const at = order.map((n) => l.findIndex((m) => memberName(m) === n));
+    return at.filter((x, i) => i > 0 && x > at[i - 1]).length;
+  };
+  return rising(back) > rising(forward) ? back : forward;
+}
+
+/**
+ * Found loops in the record's order: the outline first as found, then each
+ * inner loop where the record's loop sharing its members stands, the rest
+ * after — each walked as the record walked it (`alignedTo`).
+ */
+export function alignedLoops(found: ProfileMember[][], record: readonly (readonly ProfileMember[])[]): ProfileMember[][] {
+  const place = (l: ProfileMember[]) => {
+    const names = new Set(l.map(memberName));
+    const k = record.findIndex((o, i) => i > 0 && o.some((m) => names.has(memberName(m))));
+    return k < 0 ? record.length + 1 : k;
+  };
+  const inner = found.slice(1).map((l, i) => ({ l, i })).sort((a, b) => place(a.l) - place(b.l) || a.i - b.i).map((x) => x.l);
+  return [found[0], ...inner].map((l) => alignedTo(l, record));
+}
+
 /** Whether a profile member is a portion whose end is a crossing — no point, and nothing journalled for it. */
 export function atCrossing(model: Model, m: ProfileMember): boolean {
   return typeof m !== "string" && [m.from, m.to].some((v) => v === null || isVirtual(model, v));
@@ -657,7 +957,7 @@ export function featureOutline(model: Model, f: FeatureEntry): ProfileMember[][]
     if (!v.cells.size) out = [];
     else {
       const b = regionBoundary(model, f.region, v);
-      out = regionMembers(model, b.all, b.loops).loops;
+      out = alignedLoops(regionMembers(model, b.all, b.loops).loops, f.loops);
     }
   } catch (e) {
     if (f.loops.flat().some((m) => atCrossing(model, m))) throw e;
@@ -676,7 +976,7 @@ export function featureOutline(model: Model, f: FeatureEntry): ProfileMember[][]
 export function pressRegion(model: Model, all: Loop[], index: number): { all: Loop[]; loops: number[] } | null {
   const closed = closedLoopsOf(model);
   const cell = all[index];
-  const sig = cellSignature(model, closed, cell);
+  const sig = faceSignature(model, closed, cell);
   if (!sig.inside.length) return null;
   const steps: RegionStep[] = [{ op: "region", member: cell.members[0].name, face: faceNames(cell), ...sig }];
   const entry: RegionEntry = { name: "the press", frame: "", steps };
@@ -691,13 +991,14 @@ export function pressRegion(model: Model, all: Loop[], index: number): { all: Lo
 
 /** `regionValue` for a chain that is no region of the model's — a press being previewed — in the plane of `cell`. */
 function evaluateSteps(model: Model, r: RegionEntry, all: Loop[], closed: Loop[], cell: Loop): RegionValue {
-  const sig = signatureOf(r, r.steps[0]);
-  const byKey = new Map(closed.filter((l) => coplanarLoops(l, cell)).map((l) => [loopKey(l), l]));
-  const ins = sig.inside.map((n) => byKey.get(keyOf(n))).filter((l): l is Loop => l !== undefined);
-  const outs = sig.outside.map((n) => byKey.get(keyOf(n))).filter((l): l is Loop => l !== undefined);
+  const sig = signatureOf(model, r, r.steps[0]);
+  const level = closed.filter((l) => coplanarLoops(l, cell));
+  const ins = sig.inside.flatMap((n) => findNamed(model, level, n));
+  const outs = sig.outside.flatMap((n) => findNamed(model, level, n));
   const sheet = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], cell));
   const parent = new Map<number, number | null>();
   for (const i of sheet) parent.set(i, all[i].parent !== null && sheet.includes(all[i].parent) ? all[i].parent : null);
   const cells = new Set(sheet.filter((i) => ins.every((l) => cellInside(model, all[i], l)) && outs.every((l) => !cellInside(model, all[i], l))));
-  return { all, closed, loops: [ins[0] ?? null], parent, cells, plane: { origin: cell.plane.origin, normal: cell.plane.normal } };
+  const named = new Set([...ins, ...outs].map(loopKey));
+  return { all, closed, loops: [ins[0] ?? null], parent, cells, plane: { origin: cell.plane.origin, normal: cell.plane.normal }, named };
 }

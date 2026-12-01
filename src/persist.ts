@@ -748,7 +748,10 @@ function translate(model: Model, entry: JournalEntry, version: number): JournalE
   // A feature from before 26 made a point at every crossing of its profile
   // (see `VERSION`): expansion 11, written in, so it is made that way again —
   // under the names the file's later entries hold — and then taken away.
-  if ((entry.op === "extrude" || entry.op === "revolve") && version < 26) {
+  // (A partial revolve of a file before 13 is left to `framelessCurves`, which
+  // writes in the expansion it was made by, 10, and the frames it turned.)
+  if ((entry.op === "extrude" || entry.op === "revolve") && version < 26
+      && !(entry.op === "revolve" && version < 13 && !(typeof entry.args[2] === "number" && isFullTurn(entry.args[2])))) {
     const at = entry.op === "extrude" ? 4 : 5;
     const args = [...entry.args];
     if (args.length === at) args.push(11);
@@ -1213,9 +1216,6 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
   // and each later entry of the file that named one, left out and said.
   const dropped: string[] = [];
   const takenAway = new Set<string>();
-  // The `region` entry each region was replayed from, for the signature an
-  // old file's region is given once its drawing is back (`settleSignature`).
-  const regionEntries = new Map<string, JournalEntry>();
   const leaveOut = (step: JournalEntry) => {
     skipped++;
     const names = (v: unknown): void => {
@@ -1277,9 +1277,18 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
             throw where(e);
           }
           for (const n of takeDropped(model)) { takenAway.add(n); gone.add(n); }
+          // An old feature's 11, written in on the way in (`translate`), is
+          // today's once its points are taken away again — the entry then
+          // means what it did, and says so like a new one (see `VERSION`, 26).
+          if ((step.op === "extrude" || step.op === "revolve") && typeof out === "string" && model.features.get(out)?.expansion === 12) {
+            const at = step.op === "extrude" ? 4 : 5;
+            if (step.args[at] === 11) {
+              if (step.args.length === at + 1) step.args.splice(at, 1);
+              else step.args[at] = null;
+            }
+          }
           const installed = { op: step.op, args: step.args };
           replayed.push(installed);
-          if (step.op === "region" && typeof out === "string") regionEntries.set(out, installed);
           // A version-11 group went with its last member; today's stays. The
           // `ungroup` that build did silently, written in (see `VERSION`).
           const emptied = emptiedBefore12(model, step, saved.version);
@@ -1355,16 +1364,10 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
   // there by a `par` each, written at the end (see `VERSION`).
   frameless.settle();
   // An old file's regions, each given its signature off the saved drawing
-  // (see `VERSION`, 26), and the entry rewritten to carry it.
-  if (saved.version < 26) {
-    for (const r of model.regions.values()) {
-      const sig = settleSignature(model, r.name);
-      const entry = regionEntries.get(r.name);
-      if (!sig || !entry) continue;
-      const [member, plane, names] = entry.args;
-      entry.args = [member, plane, names, entry.args[3] ?? null, sig];
-    }
-  }
+  // where it has the face (see `VERSION`, 26), and its entry rewritten to
+  // carry it. One whose face is not there yet (a file saved before its circle
+  // settled onto its face) is read at the first read that finds it.
+  if (saved.version < 26) for (const r of model.regions.values()) settleSignature(model, r.name);
   // An old file's holes and islands, told apart where the saved drawing has them.
   regions.settle();
   // An old file's through-all ends (before 23, see `VERSION`): each far side

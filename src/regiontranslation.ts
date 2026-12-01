@@ -167,9 +167,9 @@ export function regionTranslation(model: Model, version: number) {
       // outline the step's loop lies: odd is a hole, even an island.
       const outline = v.loops[0], at = v.loops[k];
       if (!outline || !at) continue;
-      const sheet = v.closed.filter((l) => coplanarLoops(l, outline));
-      const tree = faceTree(model, sheet, sheet.map((_, i) => i));
-      const d = treeDepth(tree, sheet.indexOf(at), sheet.indexOf(outline));
+      const sheet = v.closed.map((_, i) => i).filter((i) => coplanarLoops(v.closed[i], outline));
+      const tree = faceTree(model, v.closed, sheet);
+      const d = treeDepth(tree, v.closed.indexOf(at), v.closed.indexOf(outline));
       if (d === 0) continue;
       const hole = d % 2 === 1;
       const op = hole !== p.fills ? "subtract" : "add";

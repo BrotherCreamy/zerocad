@@ -719,7 +719,7 @@ test("a format-19 file's stars reopen as the separate relations they were, and i
   assert.equal(gone.filter((n) => copy.relations.has(n) === false && /^r/.test(n)).length, 6, "three pars and three eqs went with the first line");
   // Re-saved: the current version, no place left in it, and the same again from there.
   const saved = save(m);
-  assert.equal(JSON.parse(saved).version, 25);
+  assert.equal(JSON.parse(saved).version, 26);
   assert.ok(!/"e\d+\.m\d+"/.test(saved), "no wall is written by its place");
   assert.equal(save(open(saved)), saved, "stable");
   const twice = open(saved);

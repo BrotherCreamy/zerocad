@@ -28,6 +28,7 @@ import {
   add, del, extrude, hole, intersect, region, regionArea, regionAtPoint, regionProfile, regionText, revolve, set, subtract, unhole,
 } from "../src/operations.ts";
 import { findLoops, loopAround } from "../src/loops.ts";
+import { pointOnLine } from "../src/relations/geometry.ts";
 import { replay } from "./oracle/replay.ts";
 import { featureFaces } from "../src/faces.ts";
 import { organiserSections, rowMenu } from "../src/organiser.ts";
@@ -81,8 +82,11 @@ test("a region is its chain: region, then subtract, add, intersect — each one 
   subtract(m, r, ring);
   add(m, r, island);
   assert.equal(regionText(m, r), `rg1 = ${lines[0]}–${lines[3]} − ${ring} + ${island}`);
+  // The first entry carries the region's signature: inside the four lines,
+  // outside nothing (the circles inside it are part of the face until a step
+  // names them). No point: made by name, not pressed.
   assert.deepEqual(m.journal.slice(n), [
-    { op: "region", args: [lines[0], "f", lines] },
+    { op: "region", args: [lines[0], "f", lines, null, { inside: [[...lines].sort()], outside: [] }] },
     { op: "subtract", args: [r, ring, [ring], []] },
     { op: "add", args: [r, island, [island], []] },
   ]);
@@ -185,7 +189,14 @@ test("a face added beside a region merges with it: two halves of a split rectang
   axisFrame(m);
   const ps = [[0, 0, 0], [40, 0, 0], [40, 30, 0], [0, 30, 0]].map((c) => m.addPoint(c).name);
   const lines = ps.map((p, i) => m.addLine(p, ps[(i + 1) % 4]).name);
-  const across = m.addLine(m.addPoint([15, -5, 0]).name, m.addPoint([15, 35, 0]).name).name;
+  // A line from edge to edge, its ends held on them (bug 88): a region is
+  // inside the drawing's closed loops, and a line with a free end closes none —
+  // the two halves it split would have one signature between them, and the
+  // press would be refused in those words.
+  const [top, bottom] = [m.addPoint([15, 0, 0]).name, m.addPoint([15, 30, 0]).name];
+  pointOnLine(m, top, lines[0]);
+  pointOnLine(m, bottom, lines[2]);
+  const across = m.addLine(top, bottom).name;
   assert.equal(findLoops(m).length, 2, "the line splits the rectangle");
   const r = region(m, lines[3]); // the left half: only it has the left side
   assert.ok(close(regionArea(m, r), 15 * 30));
@@ -527,10 +538,12 @@ const LENS_AREA = Math.PI * 18 * 18 - (18 * 18 * Math.acos(10 / 18) - 10 * Math.
 test("bug 87: a Cut press on the lens makes a region that remembers the point, so it is the lens and not the plate round it — and a second press on the plate makes a new region of the lid minus the lens", async () => {
   await loadKernel();
   const { model: m } = await replay([...LENS, 'cut([36, 0, 10], -10, "through")']);
-  // What the press journals: the face by its members, as before, and the
-  // point pressed in the plane's own coordinates — the fourth argument.
+  // What the press journals: the face by its members, as before, the point
+  // pressed in the plane's own coordinates — the fourth argument — and, since
+  // bug 88, the signature read there: inside the lid's outline and inside the
+  // circle, outside nothing. That is what the region *is* from then on.
   const entry = m.journal.find((j) => j.op === "region" && j.args[0] === "l6");
-  assert.deepEqual(entry?.args, ["l6", "origin", ["l6", "c1"], [36, 0]]);
+  assert.deepEqual(entry?.args, ["l6", "origin", ["l6", "c1"], [36, 0], { inside: [["l5", "l6", "l7", "l8"], ["c1"]], outside: [] }]);
   assert.deepEqual(m.regionEntry("rg2").steps[0].at, [36, 0]);
   // Bug 87: `rg2` was the lid minus the lens — the loop keeping most of
   // ["l6", "c1"], a member in two portions counted twice — so a point inside
@@ -572,13 +585,14 @@ test("typed with its face and no point, a region keeps today's choice among the 
   assert.match(said, /^rg2 = /m, "the region's row");
   assert.match(said, /is in several loops; taken: the loop of .* which keeps most of its names/, said);
   assert.match(said, /A point inside the face would settle it: region\("l6", "origin", \["l6","c1"\], \[x, y, z\]\)/, said);
-  assert.equal(m.journal.at(-1)?.args.length, 3, "journalled as it was typed: no point");
+  assert.equal(m.journal.at(-1)?.args[3], null, "journalled as it was typed: no point");
+  assert.deepEqual(m.journal.at(-1)?.args[4], { inside: [["l5", "l6", "l7", "l8"]], outside: [["c1"]] }, "and the signature of the loop taken");
   // The point alone names the lens, which no member alone can (every member
   // of it is a neighbour's too): what the owner's finger has, typed.
   await say('region("c1", null, null, [36, 0, 10])');
   assert.ok(close(regionArea(m, "rg3"), LENS_AREA, 1e-6), `the lens, by its point: ${regionArea(m, "rg3")}`);
   assert.equal(regionAtPoint(m, [36, 0, 10]), "rg3");
-  assert.equal(m.journal.at(-1)?.args.length, 4, "journalled with the point, in the plane's coordinates");
+  assert.deepEqual(m.journal.at(-1)?.args[3], [36, 0], "journalled with the point, in the plane's coordinates");
   assert.equal(m.regionEntry("rg3").steps[0].at?.length, 2);
   // A point no loop of the member holds refuses, and changes nothing.
   const bad = await repl.eval('region("c1", null, null, [60, 60, 10])');
@@ -587,26 +601,36 @@ test("typed with its face and no point, a region keeps today's choice among the 
   assert.equal(m.regions.size, 3);
 });
 
-test("format 25: a region's point survives save and open; a 24 file, which has none, opens to the loop the count chose, as that build did", async () => {
+test("format 26: a region's point and signature survive save and open; a 24 file, which has neither, opens to the lens its cut names, and is written with both", async () => {
   await loadKernel();
   const { model: m } = await replay([...LENS, 'cut([36, 0, 10], -10, "through")']);
   const saved = JSON.parse(save(m)) as SavedModel;
-  assert.equal(saved.version, 25);
+  assert.equal(saved.version, 26);
+  const sig = { inside: [["l5", "l6", "l7", "l8"], ["c1"]], outside: [] };
   const entry = saved.journal.find((j) => j.op === "region" && j.args[0] === "l6")!;
-  assert.deepEqual(entry.args, ["l6", "origin", ["l6", "c1"], [36, 0]]);
+  assert.deepEqual(entry.args, ["l6", "origin", ["l6", "c1"], [36, 0], sig]);
   const reopened = open(JSON.stringify(saved));
   assert.deepEqual(reopened.regionEntry("rg2").steps[0].at, [36, 0]);
   assert.equal(regionAtPoint(reopened, [36, 0, 10]), "rg2");
   assert.equal(save(reopened), save(m), "and the file is stable");
-  // The same file as a 24 build wrote it: the region in three arguments.
+  // The same file as a 24 build wrote it: the region in three arguments. Its
+  // signature is read off the saved drawing once that is back (bug 88): the
+  // face `l6, c1` is three cells there — the lens, the sliver of circle beyond
+  // the edge, and the lid round the lens — and the cell made of exactly the
+  // outline its cut carries, inside the most loops, is the lens. (Bug 87's
+  // build took the lid round the lens here and built the right body only
+  // because the feature carried its own loops; a feature's outline is its
+  // region's now, so the region has to be the lens.)
   const old: SavedModel = { ...saved, version: 24, journal: saved.journal.map((j) => (j.op === "region" ? { op: "region", args: j.args.slice(0, 3) } : j)) };
   const opened = open(JSON.stringify(old));
   assert.equal(opened.regionEntry("rg2").steps[0].at, undefined, "no point: the file had none");
-  assert.equal(regionAtPoint(opened, [36, 0, 10]), null, "the count's choice, as that build had it (bug 87)");
-  assert.equal(regionAtPoint(opened, [0, 0, 10]), "rg2");
-  assert.deepEqual(opened.featureOf("e2").loops, m.featureOf("e2").loops, "the body is right either way: a feature carries its own loops");
-  assert.equal(JSON.parse(save(opened)).version, 25, "re-saved as 25, still with no point");
-  assert.equal(JSON.parse(save(opened)).journal.find((j: { op: string; args: unknown[] }) => j.op === "region" && j.args[0] === "l6").args.length, 3);
+  assert.deepEqual(opened.regionEntry("rg2").steps[0].inside, sig.inside, "the signature read off the saved drawing");
+  assert.equal(regionAtPoint(opened, [36, 0, 10]), "rg2", "the lens");
+  assert.equal(regionAtPoint(opened, [0, 0, 10]), null);
+  assert.deepEqual(opened.featureOf("e2").loops, m.featureOf("e2").loops, "the same body");
+  assert.equal(JSON.parse(save(opened)).version, 26, "re-saved as 26, the signature written in, still with no point");
+  assert.deepEqual(JSON.parse(save(opened)).journal.find((j: { op: string; args: unknown[] }) => j.op === "region" && j.args[0] === "l6").args,
+    ["l6", "origin", ["l6", "c1"], null, sig]);
 });
 
 test("with a solid on the region, a click on a circle under its lid means the circle: read on the region's plane", async () => {

@@ -32,7 +32,7 @@ import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model, type ExtrudeFeature, type RevolveFeature } from "../src/model.ts";
 import { dist, fix, onPlane } from "../src/relations/basic.ts";
 import { parallel, pointOnLine } from "../src/relations/geometry.ts";
-import { REPOINTED, del, extrude, fillet, regen, revolve, set } from "../src/operations.ts";
+import { REPOINTED, del, extrude, fillet, regen, revolve, set, subtract } from "../src/operations.ts";
 import { VERSION, open, save } from "../src/persist.ts";
 import { neocadScope } from "../src/replenv.ts";
 import { Repl } from "../src/repl.ts";
@@ -296,13 +296,17 @@ test("a corner a version-10 lid frame stands on leaves the profile: its twin sta
   const f0 = m.featureOf(extrude(m, lines[3], 10, own, null, 10), "extrude");
   const lidX = m.frame(f0.top!).xref;
   const wallX = f0.walls.find((w) => m.line(w).refs[0] === ps[1])!;
-  // A line across at u = 15: the left half is the profile now, and (40, 0) is not in it.
-  const ends = [t.at(15, -10), t.at(15, 40)].map((w) => m.addPoint(w).name);
-  ends.forEach((p, i) => { onPlane(m, p, t.name); fix(m, p, [15, i === 0 ? -10 : 40, 0], t.name); });
+  // A line across at u = 15, edge to edge, its ends held on them, and the
+  // right half taken out of the region: the left half is the profile now, and
+  // (40, 0) is not in it. (Before bug 88 a line with free ends drawn across
+  // did this by itself; a region is inside the drawing's closed loops now,
+  // and a line across one splits it into two it still covers until a step
+  // says which — the stepped block's "a region split extrudes as itself".)
+  const ends = [t.at(15, 0), t.at(15, 30)].map((w) => m.addPoint(w).name);
+  ends.forEach((p, i) => { pointOnLine(m, p, lines[i === 0 ? 0 : 2]); fix(m, p, [15, i === 0 ? 0 : 30, 0], t.name); });
   m.addLine(ends[0], ends[1]);
   assert.equal(m.solve().solved, true);
-
-  regen(m, "e1");
+  subtract(m, f0.region!, lines[1]); // the right half: only it has the right edge
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude") as ExtrudeFeature;
   assert.ok(m.entities.has(lidX), "the lid frame's point survives its corner");
@@ -335,13 +339,15 @@ test("a sketch-frame point the profile comes to run through takes the version-10
   assert.ok(!(f0.twins.flat() as string[]).some((tw) => m.line(tw).refs.includes(lidX)), "over no corner yet: the lid frame's own");
   assert.equal(baseOf(m, f0.depth).get(lidX), x);
 
-  // A line up from it: now a T, a vertex of the left half.
-  const top = m.addPoint(t.at(15, 40)).name;
-  onPlane(m, top, t.name);
-  fix(m, top, [15, 40, 0], t.name);
+  // A line up from it to the top edge, held there, and the right half taken
+  // out of the region: x is a vertex of the left half, the profile now (see
+  // the test above for why the line alone no longer does it).
+  const top = m.addPoint(t.at(15, 30)).name;
+  pointOnLine(m, top, lines[2]);
+  fix(m, top, [15, 30, 0], t.name);
   m.addLine(x, top);
   assert.equal(m.solve().solved, true);
-  regen(m, "e1");
+  subtract(m, f0.region!, lines[1]);
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude") as ExtrudeFeature;
   assert.ok(f.walls.some((w) => m.line(w).refs[0] === x && m.line(w).refs[1] === lidX), "the T's wall stands to the lid point");
@@ -523,17 +529,22 @@ test("an expansion other than an old file's or today's is refused, naming what i
   const t = tiltedFrame(m);
   const { lines } = polygon(m, t, [[0, 0], [40, 0], [40, 30], [0, 30]]);
   assert.throws(() => extrude(m, lines[0], 20, null, null, 7), /extrude's expansion is 9 or 10 \(a file of version 9 or 10/);
-  assert.throws(() => extrude(m, lines[0], 20, null, null, 12), /extrude's expansion is 9 or 10/);
+  assert.throws(() => extrude(m, lines[0], 20, null, null, 13), /extrude's expansion is 9 or 10/);
   assert.throws(() => revolve(m, lines[0], `${t.name}.y`, 1, null, null, 8), /revolve's expansion is 9 or 10 \(/);
   assert.equal(m.features.size, 0);
-  // Since format 13 a revolve's 11 is today's too: it makes no end frame.
+  // Since format 13 a revolve's 11 is frameless like today's: it makes no end
+  // frame. Since 26 it is a file's of 25 or below (bug 88): the points it
+  // made at the profile's crossings are taken away again, and with none to
+  // make it is today's, 12, and journalled as a new call is — no expansion.
   const n = new Model(3);
   const u = tiltedFrame(n);
   const q = polygon(n, u, [[10, 0], [40, 0], [40, 30], [10, 30]]);
   assert.equal(n.featureOf(revolve(n, q.lines[0], `${u.name}.y`, 1, null, null, 11), "revolve").end, null);
-  assert.equal(extrude(m, lines[0], 20, null, null, 11), "e1", "today's, said out loud, is today's");
+  assert.equal(extrude(m, lines[0], 20, null, null, 11), "e1", "an old file's, said out loud, with nothing to take away");
   assert.equal((m.journal.at(-1)!.args as unknown[]).length, 4);
-  assert.equal(m.featureOf("e1").expansion, 11);
+  assert.equal(m.featureOf("e1").expansion, 12);
+  assert.equal(extrude(m, lines[0], 20, t.name, null, 12), "e2", "today's, said out loud, is today's");
+  assert.equal((m.journal.at(-1)!.args as unknown[])[4] ?? null, null, "no expansion written: it is today's");
 });
 
 export type { TiltedFrame };

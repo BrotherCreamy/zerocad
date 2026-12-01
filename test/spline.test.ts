@@ -327,7 +327,7 @@ test("save and open: the current version, the spline replayed with its equations
   ok(m);
   const text = save(m);
   const saved = JSON.parse(text);
-  assert.equal(saved.version, 25);
+  assert.equal(saved.version, 26);
   assert.equal(saved.values.splines.sp1.length, 2 * pts.length);
   assert.equal(saved.values.params[r].length, 1);
   const back = open(text);
