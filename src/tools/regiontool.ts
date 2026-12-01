@@ -39,6 +39,7 @@ import type { OptionSpecs } from "./options.ts";
 import { drawNamedRegion, drawRegion, lightRegions, missedRegion, regionKey } from "./region.ts";
 import { callText } from "./feature.ts";
 import { findLoops, loopAround, type Loop } from "../loops.ts";
+import { planeAxes } from "../curveplane.ts";
 import {
   faceNaming, planRegionStep, region as makeRegion, regionHolds, regionStepNaming, regionValue, subtract, add, intersect,
 } from "../operations.ts";
@@ -101,7 +102,9 @@ export class RegionTool extends Tool {
     if (!this.ctx.planeAt) return null;
     try {
       const v = regionValue(this.ctx.model, region, loops);
-      const plane = loops[v.faces[0]!].plane;
+      const axes = planeAxes(this.ctx.model, this.ctx.model.regionEntry(region).frame);
+      if (!axes) return null;
+      const plane = { origin: v.plane.origin, u: axes.u, v: axes.v, normal: v.plane.normal };
       const at = this.ctx.planeAt(screen, plane);
       if (!at) return null;
       const loop = loopAround(this.ctx.model, at, loops);
@@ -258,7 +261,8 @@ export class RegionTool extends Tool {
       // face is never that (it would leave nothing), and is drawn green.
       const own = this.holding() && (() => {
         try {
-          return regionValue(model, this.held!, this.under!.loops).faces[0] === this.under!.index;
+          const v = regionValue(model, this.held!, this.under!.loops);
+          return v.cells.size === 1 && v.cells.has(this.under!.index);
         } catch {
           return false;
         }

@@ -105,7 +105,7 @@ test("the stepped block: each half of one sketch extruded to its own depth — t
   // profile held flat (flat-profile.md) — and no lid frame.
   assert.equal(m.entities.size - before.entities, 2 + 4 + 4 + 4);
   assert.equal(m.relations.size - before.relations, 4 + 1 + 1 + 1);
-  assert.deepEqual(e1.twins[0].map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
+  assert.deepEqual((e1.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(e1.walls.length, 4);
   // The journal names the points, never the keys.
   // On the half's region, made on the way (regions-as-operations.md).
@@ -231,7 +231,7 @@ test("save, open, save is byte-identical with the stepped block, a set and a del
   set(m, `${e1.depth}.value`, 14);
   m.solve();
   // A third, deleted: its own lid's region, later gone.
-  const e3 = m.featureOf(extrude(m, e1.twins[0][0], 3, "t"), "extrude");
+  const e3 = m.featureOf(extrude(m, e1.twins[0][0]!, 3, "t"), "extrude");
   del(m, e3.name);
   m.solve();
 
@@ -290,7 +290,7 @@ test("a lens of two crossing circles extrudes: two crossings held on both rims, 
   for (const x of [x1, x2]) {
     assert.deepEqual(m.relationsNaming(x).filter((r) => r.op === "onCircle").map((r) => r.args[1]).sort(), [c1, c2]);
   }
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)?.kind), ["arc", "arc"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["arc", "arc"]);
   assert.equal(f.walls.length, 2);
   assert.equal(m.solve().solved, true);
   // The crossings at (26, 15 ± 8), on both rims.
@@ -298,7 +298,7 @@ test("a lens of two crossing circles extrudes: two crossings held on both rims, 
   assert.deepEqual(at, [[26, 7, 0], [26, 23, 0]]);
   // Each twin arc: radius 10, its ends the twins of a base arc's ends, on the
   // lid — facing the sketch frame's +z, as its base circle does.
-  for (const arc of f.twins[0]) {
+  for (const arc of f.twins[0] as string[]) {
     const a = m.entities.get(arc)!;
     assert.ok(a.kind === "arc" && Math.abs(m.normalOf(arc).reduce((x, v, i) => x + v * t.uz[i], 0) - 1) < 1e-9);
     assert.ok(Math.abs(m.radius(arc) - 10) < 1e-9);
@@ -346,7 +346,7 @@ test("a band across a circle runs along two arcs of it: one entity, two portions
   const arcs = f.loops[0].filter((x): x is Portion => typeof x !== "string" && x.name === c);
   assert.equal(arcs.length, 2);
   assert.equal(materialised(m, f.name).length, 4);
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)!.kind).sort(), ["arc", "arc", "line", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)!.kind).sort(), ["arc", "arc", "line", "line"]);
   assert.equal(m.solve().solved, true);
   const once = save(m);
   assert.equal(save(open(once)), once);
@@ -428,7 +428,7 @@ test("a revolve of a split half about the line that cut it: crossings made, end 
   const [x1, x2] = materialised(m, f.name);
   assert.ok(x1 && x2, "both crossings made");
   assert.deepEqual(f.loops[0].map((x: ProfileMember) => memberName(x)), [lines[0], lines[1], lines[2], across]);
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(m.solve().solved, true);
   const ax = axisReader(m, across).read();
   const check = (angle: number) => {

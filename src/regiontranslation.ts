@@ -38,7 +38,7 @@
 import type { JournalEntry, Model, ProfileMember, RegionStep } from "./model.ts";
 import { memberName } from "./model.ts";
 import { findLoops } from "./loops.ts";
-import { regionValue, treeDepth } from "./operations.ts";
+import { coplanarLoops, faceTree, regionValue, treeDepth } from "./regions.ts";
 
 /** What a replay step ran as, and the journal entry it was installed as (null when left out). */
 export interface Ran {
@@ -163,9 +163,13 @@ export function regionTranslation(model: Model, version: number) {
       } catch {
         continue;
       }
-      const outline = v.faces[0], at = v.faces[k];
-      if (outline === null || at === null) continue;
-      const d = treeDepth(v.parent, at, outline);
+      // How many of the drawing's closed loops down from the region's
+      // outline the step's loop lies: odd is a hole, even an island.
+      const outline = v.loops[0], at = v.loops[k];
+      if (!outline || !at) continue;
+      const sheet = v.closed.filter((l) => coplanarLoops(l, outline));
+      const tree = faceTree(model, sheet, sheet.map((_, i) => i));
+      const d = treeDepth(tree, sheet.indexOf(at), sheet.indexOf(outline));
       if (d === 0) continue;
       const hole = d % 2 === 1;
       const op = hole !== p.fills ? "subtract" : "add";

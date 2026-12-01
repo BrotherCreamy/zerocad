@@ -132,7 +132,7 @@ test("the owner's plate with a hole, extruded frameless the version-10 way: 14 p
   const bases = baseOf(m, f.depth);
   const lid = m.frame(f.top!);
   assert.deepEqual([lid.origin, lid.xref, lid.yref].map((p) => bases.get(p!)), [sketch.origin, sketch.xref, sketch.yref]);
-  for (const p of [lid.origin, lid.xref, lid.yref]) assert.ok(f.twins.flat().some((tw) => m.line(tw).refs.includes(p!)), `${p} is a lid corner`);
+  for (const p of [lid.origin, lid.xref, lid.yref]) assert.ok((f.twins.flat() as string[]).some((tw) => m.line(tw).refs.includes(p!)), `${p} is a lid corner`);
   // The depth holds seven places, once each.
   assert.equal(bases.size, 7);
   heldOnce(m, f.depth);
@@ -332,7 +332,7 @@ test("a sketch-frame point the profile comes to run through takes the version-10
   assert.equal(m.solve().solved, true);
   const f0 = m.featureOf(extrude(m, lines[3], 10, fr, null, 10), "extrude");
   const lidX = m.frame(f0.top!).xref;
-  assert.ok(!f0.twins.flat().some((tw) => m.line(tw).refs.includes(lidX)), "over no corner yet: the lid frame's own");
+  assert.ok(!(f0.twins.flat() as string[]).some((tw) => m.line(tw).refs.includes(lidX)), "over no corner yet: the lid frame's own");
   assert.equal(baseOf(m, f0.depth).get(lidX), x);
 
   // A line up from it: now a T, a vertex of the left half.
@@ -345,7 +345,7 @@ test("a sketch-frame point the profile comes to run through takes the version-10
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude") as ExtrudeFeature;
   assert.ok(f.walls.some((w) => m.line(w).refs[0] === x && m.line(w).refs[1] === lidX), "the T's wall stands to the lid point");
-  assert.ok(f.twins.flat().some((tw) => m.line(tw).refs.includes(lidX)), "a lid corner now");
+  assert.ok((f.twins.flat() as string[]).some((tw) => m.line(tw).refs.includes(lidX)), "a lid corner now");
   assert.deepEqual(coincident(m), []);
   heldOnce(m, f.depth);
   assert.equal(new Set(f.owns).size, f.owns.length);

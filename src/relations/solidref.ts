@@ -196,11 +196,20 @@ export function isPlanarFace(model: Model, name: unknown): boolean {
   return s !== null && (s.kind === "cap" || s.shape === "plane");
 }
 
-/** The points a member runs between — a line's ends, an arc's, a circle's centre (in its plane). */
+/**
+ * The points a member runs between — a line's ends, an arc's, a circle's
+ * centre (in its plane). A portion's are the real points it runs between; one
+ * running to a crossing at both ends has only its centre, if it is round
+ * (docs/plans/cut-keeps-no-points.md): a crossing is no point.
+ */
 function memberPoints(model: Model, m: ProfileMember): string[] {
-  if (typeof m !== "string") return [m.from, m.to];
-  const e = model.entities.get(m);
+  const e = model.entities.get(memberName(m));
   if (!e) return [];
+  if (typeof m !== "string") {
+    const ends = [m.from, m.to].filter((p): p is string => p !== null && model.entities.get(p)?.kind === "point");
+    if (ends.length) return ends;
+    return e.kind === "arc" || e.kind === "circle" ? [e.center] : [];
+  }
   if (e.kind === "line") return [...e.refs];
   if (e.kind === "arc") return [e.start, e.end];
   if (e.kind === "circle") return [e.center];
@@ -208,11 +217,25 @@ function memberPoints(model: Model, m: ProfileMember): string[] {
   return refs.length ? [refs[0]] : [];
 }
 
-/** A cap's points: the outer loop's members' ends, or their twins' for the far cap. */
+/**
+ * A cap's points: the outer loop's members' points, or their twins for the
+ * far cap — read through the feature's dimension, which pairs each base
+ * point with its twin, so a lid whose rim is drawn and not made (a cut's
+ * through crossings) still has its points: the twins of the real ones.
+ */
 export function capPoints(model: Model, f: FeatureEntry, which: "base" | "lid"): string[] {
   const out: string[] = [];
-  const loop = which === "base" ? f.loops[0] : f.twins[0] ?? [];
-  for (const m of loop) for (const p of memberPoints(model, m)) if (!out.includes(p)) out.push(p);
+  const base: string[] = [];
+  for (const m of f.loops[0] ?? []) for (const p of memberPoints(model, m)) if (!base.includes(p)) base.push(p);
+  if (which === "base") return base;
+  const dim = model.relations.get(f.kind === "extrude" ? f.depth : f.angle);
+  const pairs = (dim?.args.slice(f.kind === "extrude" ? 2 : 2) ?? []) as string[];
+  const twinOf = new Map<string, string>();
+  for (let i = 0; i + 1 < pairs.length; i += 2) if (!twinOf.has(pairs[i])) twinOf.set(pairs[i], pairs[i + 1]);
+  for (const p of base) {
+    const t = twinOf.get(p);
+    if (t !== undefined && model.entities.get(t)?.kind === "point" && !out.includes(t)) out.push(t);
+  }
   return out;
 }
 

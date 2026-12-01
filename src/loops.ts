@@ -1249,7 +1249,7 @@ interface Part {
  * and is found as one).
  */
 function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Held[],
-                    classOf: Map<string, number>, tol: number): Part[] {
+                    classOf: Map<string, number>, tol: number, cutCrossings = true): Part[] {
   const byName = new Map(sources.map((s) => [s.name, s]));
   const near = (s: Source, x: P2) => s.cuts.find((c) => dist2(c.x, x) <= tol);
   const nearEnd = (s: Source, x: P2) => s.kind !== "circle" && (dist2(x, s.piece.p) <= tol || dist2(x, s.piece.q) <= tol);
@@ -1284,8 +1284,10 @@ function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Hel
     else up.set(ra, rb);
   };
   // Swept along u, so only pairs whose boxes overlap there are looked at.
+  // Not at all for the drawing's closed loops (`closedLoops`), which a
+  // crossing does not cut: there, the only vertices are the joins and the Ts.
   const boxes = sources.map((s) => boxOf([s.piece]));
-  const byU = sources.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0 || i - j);
+  const byU = cutCrossings ? sources.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0 || i - j) : [];
   for (let k = 0; k < byU.length; k++) {
     for (let l = k + 1; l < byU.length && boxes[byU[l]].x0 <= boxes[byU[k]].x1 + tol; l++) {
       const [i, j] = byU[k] < byU[l] ? [byU[k], byU[l]] : [byU[l], byU[k]];
@@ -1641,7 +1643,8 @@ interface Found {
  * In the order of their earliest-made members. Reads the model and nothing
  * else: journals nothing, names nothing, moves nothing.
  */
-export function findLoops(model: Model): Loop[] {
+export function findLoops(model: Model, how: { crossings?: boolean } = {}): Loop[] {
+  const crossings = how.crossings ?? true;
   if (model.dim !== 2 && model.dim !== 3) {
     throw new Error(`loops lie in a plane, in a 2D or 3D model — this one is ${model.dim}D`);
   }
@@ -1677,7 +1680,7 @@ export function findLoops(model: Model): Loop[] {
     const size = Math.max(1, Math.hypot(box.x1 - box.x0, box.y1 - box.y0));
     const tol = LENGTH_TOL * size;
 
-    const parts = cutDrawing(model, plane, sources, held, classOf, tol);
+    const parts = cutDrawing(model, plane, sources, held, classOf, tol, crossings);
     const cut = bridges(parts);
     for (const comp of components(parts.filter((_, i) => !cut.has(i)))) {
       for (const cycle of faceCycles(comp, size)) {
@@ -1716,6 +1719,34 @@ export function findLoops(model: Model): Loop[] {
   found.sort((a, b) => (before(a.rank, b.rank) ? -1 : before(b.rank, a.rank) ? 1 : 0));
   relateContainment(found);
   return found.map((f) => f.loop);
+}
+
+/**
+ * **The closed loops of the drawing** (docs/plans/cut-keeps-no-points.md): the
+ * loops found when a crossing cuts nothing — only a join or a T is a vertex.
+ * So a circle across a plate's edge is two loops here, the circle and the
+ * plate's outline, where `findLoops` gives three cells (the lens and the two
+ * pieces either side of it); and a free line across a face, which is on no
+ * cycle, bounds nothing. These are the loops a region's *signature* is read
+ * against — "inside these loops, outside those" — because each is a thing of
+ * the drawing with a stable name (`loopKey`), where a cell between two
+ * crossings has none that the next drag cannot change. A component whose own
+ * edges cross one another (a bow-tie) still yields its cycles, each walked as
+ * the face walk finds it; which lobe counts as inside is read off the walk
+ * (regions.ts), the same way every time.
+ */
+export function closedLoops(model: Model): Loop[] {
+  return findLoops(model, { crossings: false });
+}
+
+/**
+ * A closed loop's name, as a region's signature records it: the names of its
+ * members, each once, sorted and joined — `c1`, or `l5,l6,l7,l8`. Two cycles
+ * of one drawing share a key only where they run along exactly the same
+ * entities, which no two faces of a drawing cut at its joins do.
+ */
+export function loopKey(loop: Pick<Loop, "members">): string {
+  return [...new Set(loop.members.map((m) => m.name))].sort().join(",");
 }
 
 /**

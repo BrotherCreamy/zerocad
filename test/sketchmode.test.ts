@@ -167,7 +167,7 @@ const PLANES: Record<string, () => Stage> = {
     const s = neocadScope({ model: m }) as Record<string, (...a: unknown[]) => unknown>;
     const e = extrude(m, s.circle(s.pt(0, 0, 0) as string, 30) as string, 10);
     assert.equal(m.solve().solved, true);
-    return { m, ref: m.featureOf(e, "extrude").twins[0][0], centre: [0, 0, 10] };
+    return { m, ref: m.featureOf(e, "extrude").twins[0][0]!, centre: [0, 0, 10] };
   },
   "a tilted frame": () => {
     const m = new Model(3);
@@ -521,7 +521,7 @@ test("a sketch held to a block's top follows the block: the depth set, the recta
   assert.equal(m.solve().solved, true);
   // The block's base is free, so the solve shares the 15 between base and lid; wherever the lid went, the sketch went.
   const f = m.featureOf(e, "extrude");
-  const lid = m.coords(m.line(f.twins[0][0]).refs[0])[2], base = m.coords(m.line(f.loops[0][0] as string).refs[0])[2];
+  const lid = m.coords(m.line(f.twins[0][0]!).refs[0])[2], base = m.coords(m.line(f.loops[0][0] as string).refs[0])[2];
   assert.ok(Math.abs(lid - base - 35) < 1e-6, "the depth holds");
   for (const p of pts) assert.ok(Math.abs(m.coords(p)[2] - lid) < 1e-6, `${p} on the lid at ${lid}: ${m.coords(p)}`);
 });

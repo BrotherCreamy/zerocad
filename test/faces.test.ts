@@ -88,7 +88,7 @@ test("seen from straight above only the lid is drawn — square on, at full shad
   assert.equal(drawn.length, 1);
   assert.equal(drawn[0].kind, "lid");
   assert.equal(drawn[0].shade, 1);
-  const lid = m.featureOf(f.name, "extrude").twins[0].map((l) => m.line(l).refs[0]);
+  const lid = m.featureOf(f.name, "extrude").twins[0].map((l) => m.line(l!).refs[0]);
   const want = lid.map((p) => worldToScreen(ABOVE, m.coords(p)));
   for (const p of want) assert.ok(drawn[0].outlines[0].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-9));
 });
@@ -582,7 +582,7 @@ test("turned a quarter: the start cap faces back against the sweep, the end cap 
   assert.ok(near(end.normal, [-1, 0, 0], 1e-12));
   assert.equal(faces.filter((x) => x.kind !== "wall").length, 2);
   for (const w of faces.filter((x) => x.kind === "wall")) assert.ok(near(w.normal, washerOut(w), 1e-9), washerWall(w));
-  const twins = f.twins[0].flatMap((l) => m.line(l).refs).map((p) => m.coords(p));
+  const twins = (f.twins[0] as string[]).flatMap((l) => m.line(l).refs).map((p) => m.coords(p));
   for (const p of end.outlines[0]) assert.ok(twins.some((q) => near(p, q, 0)), "the end cap is the twins, exactly");
   const lastRing = faces.filter((x) => x.kind === "wall").flatMap((w) => w.outlines[0]).filter((p) => Math.abs(p[0]) < 1e-9 && p[2] < 0);
   for (const p of lastRing) assert.ok(twins.some((q) => near(p, q, 0)), "the walls meet the end face on its own points");
@@ -790,7 +790,7 @@ test("a box's edges are its twelve: every face's sides, and nothing a quad's dia
   const { m, lines, f } = box();
   const faces = featureFaces(m, f, 4);
   const want = new Set<string>();
-  for (const l of [...lines, ...f.twins.flat(), ...f.walls]) {
+  for (const l of [...lines, ...(f.twins.flat() as string[]), ...f.walls]) {
     const [a, b] = m.line(l).refs.map((p) => m.coords(p));
     want.add(segmentKey(a, b));
   }

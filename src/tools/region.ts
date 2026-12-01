@@ -16,6 +16,7 @@ import type { RegionHit, RenderContext } from "./tool.ts";
 import type { Model } from "../model.ts";
 import { findLoops, memberLabel, type Loop } from "../loops.ts";
 import { regionAtPoint, regionBoundary, regionValue } from "../operations.ts";
+import { pressRegion } from "../regions.ts";
 import { loopOutlines } from "../faces.ts";
 
 /** Only which loops, and which one — what the extrude and revolve tools keep after a click. */
@@ -203,7 +204,14 @@ export function missedRegion(model: Model): string {
  */
 export function drawRegion(model: Model, r: RenderContext, region: Region, fill = "2e",
                            colour = REGION_GREEN, skip: ReadonlySet<number> = new Set()): number[][][] | null {
-  return drawLoops(model, r, region.loops, [region.index].filter((i) => !skip.has(i)), fill, colour);
+  if (skip.has(region.index)) return null;
+  // What a press here would make (docs/plans/cut-keeps-no-points.md): the
+  // region whose signature is this cell's — the cell itself where closed loops
+  // bound it, and the whole loop it lies in where only a free line, held at
+  // neither end, cuts it. What is shown is what a press makes.
+  const press = pressRegion(model, region.loops, region.index);
+  if (press) return drawLoops(model, r, press.all, press.loops, fill, colour);
+  return drawLoops(model, r, region.loops, [region.index], fill, colour);
 }
 
 /**

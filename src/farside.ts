@@ -125,7 +125,8 @@ function extentAlong(model: Model, g: FeatureEntry, off: (p: number[]) => number
 function memberVertices(model: Model, m: ProfileMember): { point: string; corner: boolean }[] {
   const e = model.entities.get(memberName(m));
   if (!e) return [];
-  const pt = (p: string, corner: boolean) => (model.entities.get(p)?.kind === "point" ? [{ point: p, corner }] : []);
+  // A crossing (null) is no vertex of the solid's: the real ends and the centre are.
+  const pt = (p: string | null, corner: boolean) => (p !== null && model.entities.get(p)?.kind === "point" ? [{ point: p, corner }] : []);
   if (typeof m !== "string") {
     const centre = e.kind === "arc" || e.kind === "circle" ? pt(e.center, false) : [];
     return [...pt(m.from, true), ...pt(m.to, true), ...centre];
@@ -141,7 +142,7 @@ function verticesOf(model: Model, g: FeatureEntry): { point: string; corner: boo
   const out = new Map<string, boolean>();
   const add = (v: { point: string; corner: boolean }) => out.set(v.point, (out.get(v.point) ?? false) || v.corner);
   for (const m of g.loops.flat()) for (const v of memberVertices(model, m)) add(v);
-  for (const t of g.twins.flat()) for (const v of memberVertices(model, t)) add(v);
+  for (const t of g.twins.flat()) if (t !== null) for (const v of memberVertices(model, t)) add(v);
   return [...out].map(([point, corner]) => ({ point, corner }));
 }
 

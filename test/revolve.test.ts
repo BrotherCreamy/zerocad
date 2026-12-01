@@ -91,7 +91,7 @@ test("a partial revolve: a twin of every corner and edge, no frame, one angle di
   assert.equal(f.axis, "t.y");
   assert.equal(f.frame, "t");
   assert.deepEqual(f.loops, [lines]);
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(f.end, null, "no end frame");
   // Built on the profile, its frame and the axis's frame; owns none of them.
   for (const n of [...lines, "t"]) {
@@ -106,7 +106,7 @@ test("a partial revolve: a twin of every corner and edge, no frame, one angle di
   for (const p of points) assert.ok([...bases.values()].includes(p), `${p} has a twin`);
   endAt(m, "d1", QUARTER, (p, a) => aboutY(t, p, a));
   // A twin edge joins the twins of its base edge's ends, in the same direction.
-  f.twins[0].forEach((tw, i) => {
+  (f.twins[0] as string[]).forEach((tw, i) => {
     const [a, b] = m.line(tw).refs;
     assert.deepEqual([bases.get(a), bases.get(b)], m.line(lines[i]).refs);
   });
@@ -157,7 +157,7 @@ test("a filleted profile: the arc's twin faces as its base does, turned — the 
   assert.equal(m.solve().solved, true);
   const f = m.featureOf(revolve(m, lines[0], "t.y", 1.2), "revolve");
   assert.deepEqual([...(f.loops[0] as string[])].sort(), [lines[0], standsFor(m, lines[1]), arc, standsFor(m, lines[2]), lines[3]].sort());
-  const [base, twin] = [m.arc(arc), m.arc(f.twins[0][f.loops[0].indexOf(arc)])];
+  const [base, twin] = [m.arc(arc), m.arc(f.twins[0][f.loops[0].indexOf(arc)]!)];
   const turned = (n: number[], a: number) => turn(n, [0, 0, 0], t.uy, a);
   assert.ok(near(m.normalOf(twin.name), turned(m.normalOf(arc), 1.2), 1e-9), "its normal is its base's turned");
   assert.ok(Math.abs(m.radius(twin.name) - m.radius(arc)) < 1e-12);
@@ -183,7 +183,7 @@ test("a circle turned partway — the end of a torus — is a twin circle facing
   const f = m.featureOf(revolve(m, c, "t.y", 2), "revolve");
   // One centre twin and the twin circle — no end frame.
   assert.equal(m.entities.size - ents, 1 + 1);
-  const twin = m.circle(f.twins[0][0]);
+  const twin = m.circle(f.twins[0][0]!);
   assert.ok(near(m.normalOf(twin.name), turn(m.normalOf(c), [0, 0, 0], t.uy, 2)), "facing its base turned");
   assert.ok(near(m.coords(twin.center), aboutY(t, m.coords(m.circle(c).center), 2)));
   assert.equal(m.featureOf(revolve(m, c, "t.y"), "revolve").twins.length, 0);
@@ -203,7 +203,7 @@ test("a hole comes with the region: its twin too, and a hole's island — each s
   const f = m.featureOf(e, "revolve");
   assert.deepEqual(f.loops, [lines, [hole], [island]]);
   assert.equal(f.twins.length, 3);
-  assert.equal(m.circle(f.twins[2][0]).center, m.circle(f.twins[1][0]).center, "one shared centre, one shared twin");
+  assert.equal(m.circle(f.twins[2][0]!).center, m.circle(f.twins[1][0]!).center, "one shared centre, one shared twin");
   endAt(m, f.angle, 3, (p, a) => aboutY(t, p, a));
   assert.match(describePick(m, { name: lines[0], kind: "line", distance: 0 }), /·\s+e1$/);
 });
@@ -220,7 +220,7 @@ test("an arc facing the other way from the sketch turns the same way: its twin's
   assert.ok(near(m.normalOf(arc), t.uz.map((x) => -x)), "the arc faces −z of the sketch");
   assert.equal(m.solve().solved, true);
   const f = m.featureOf(revolve(m, lines[0], "t.y", 1), "revolve");
-  const twin = m.arc(f.twins[0][2]);
+  const twin = m.arc(f.twins[0][2]!);
   assert.ok(near(m.normalOf(twin.name), turn(m.normalOf(arc), [0, 0, 0], t.uy, 1), 1e-9));
   endAt(m, f.angle, 1, (p, a) => aboutY(t, p, a));
   const [cb, ct] = [curveFrame(m, m.arc(arc))!, curveFrame(m, twin)!];
@@ -291,7 +291,7 @@ test("set on a free profile's revolve swings the end face alone: the profile sta
   const end = new Set(f.owns);
   const profile = [...m.entities.values()].filter((e) => e.kind === "point" && !end.has(e.name)).map((e) => e.name);
   const was = new Map(profile.map((p) => [p, m.coords(p)]));
-  const twinArc = f.twins[0][f.loops[0].indexOf(arc)];
+  const twinArc = f.twins[0][f.loops[0].indexOf(arc)]!;
   set(m, `${f.angle}.value`, Math.PI);
   const report = m.solve();
   assert.equal(report.solved, true);
@@ -362,7 +362,7 @@ test("a frame's axis is a datum: pulling the end face never moves it; a line's i
     const { lines } = polygon(m, t, BLOCK);
     const f = m.featureOf(revolve(m, lines[0], "t.y", 2), "revolve");
     const frameWas = ["t_o", "t_x", "t_y"].map((n) => m.coords(n));
-    const tw = m.line(f.twins[0][1]).refs[0];
+    const tw = m.line(f.twins[0][1]!).refs[0];
     m.setCoords(tw, m.coords(tw).map((c) => c + 7));
     assert.equal(m.solve().solved, true);
     ["t_o", "t_x", "t_y"].forEach((n, i) => assert.ok(near(m.coords(n), frameWas[i], 0), `${n} did not move at all`));
@@ -381,7 +381,7 @@ test("a frame's axis is a datum: pulling the end face never moves it; a line's i
     const axis = m.addLine(ends[0], ends[1]).name;
     const f = m.featureOf(revolve(m, lines[0], axis, 2), "revolve");
     const was = ends.map((p) => m.coords(p));
-    const tw = m.line(f.twins[0][1]).refs[0];
+    const tw = m.line(f.twins[0][1]!).refs[0];
     m.setCoords(tw, m.coords(tw).map((c) => c - 5));
     assert.equal(m.solve().solved, true);
     const moved = Math.max(...ends.map((p, i) => Math.hypot(...sub(m.coords(p), was[i]))));
@@ -535,7 +535,7 @@ test("a revolve's end face is a loop in the end frame — an extrude takes it", 
   const t = tiltedFrame(m);
   const { lines } = polygon(m, t, BLOCK);
   const f = m.featureOf(revolve(m, lines[0], "t.y", 1), "revolve");
-  const g = m.featureOf(extrude(m, f.twins[0][0], 4, f.end), "extrude");
+  const g = m.featureOf(extrude(m, f.twins[0][0]!, 4, f.end), "extrude");
   assert.deepEqual(g.loops[0].slice().sort(), f.twins[0].slice().sort());
   assert.equal(m.solve().solved, true);
 });
@@ -598,7 +598,7 @@ test("deleting a piece — a profile edge, an end twin, the angle, the axis line
   // An end twin edge, which nothing but the record names.
   {
     const { m, f } = build();
-    assert.deepEqual(del(m, f.twins[0][1]), [f.name, f.twins[0][1]]);
+    assert.deepEqual(del(m, f.twins[0][1]!), [f.name, f.twins[0][1]]);
     assert.ok(m.relations.has(f.angle));
   }
   // The angle: deletable like any relation (docs/plans/linked-profiles.md).
@@ -614,12 +614,12 @@ test("deleting a piece — a profile edge, an end twin, the angle, the axis line
   {
     const { m, axis, f } = build();
     assert.deepEqual(del(m, axis), [f.name, f.angle, axis]);
-    assert.ok(f.twins.flat().every((n) => m.entities.has(n)));
+    assert.ok((f.twins.flat() as string[]).every((n) => m.entities.has(n)));
   }
   // The primitive refuses to leave a record naming an entity that is gone.
   {
     const { m, f } = build();
-    assert.throws(() => m.deleteEntity(f.twins[0][0]), new RegExp(`"${f.twins[0][0]}" is still part of ${f.name}`));
+    assert.throws(() => m.deleteEntity(f.twins[0][0]!), new RegExp(`"${f.twins[0][0]!}" is still part of ${f.name}`));
   }
 });
 
@@ -639,7 +639,7 @@ test("save, open, save is byte-identical with revolves, a set and deletions in t
   const g = m.featureOf(revolve(m, lines[0], "t.y"), "revolve");
   del(m, g.name);
   const h = m.featureOf(revolve(m, lines[0], "t.y", 1), "revolve");
-  del(m, h.twins[0][0]); // only the record, and the edge
+  del(m, h.twins[0][0]!); // only the record, and the edge
   m.solve();
 
   const once = save(m);
@@ -690,7 +690,7 @@ test("coin-joined corners, as the line tool joins them, get one twin each and th
   ls.forEach((l, i) => coincident(m, l.refs[1], ls[(i + 1) % 4].refs[0]));
   const f = m.featureOf(revolve(m, ls[0].name, "t.y", 1), "revolve");
   assert.equal(baseOf(m, f.angle).size, 4, "a twin per corner, not per point");
-  const g = m.featureOf(extrude(m, f.twins[0][0], 3, f.end), "extrude");
+  const g = m.featureOf(extrude(m, f.twins[0][0]!, 3, f.end), "extrude");
   assert.equal(g.loops[0].length, 4);
   assert.equal(m.solve().solved, true);
 });
@@ -711,10 +711,10 @@ test("the command line: revolve returns the feature, ls() lists it in degrees, r
   // The feature's line, then what it made as a count under it (quiet-geometry.md).
   assert.equal(ls.at(-2), "e1  revolve of l1,l2,l3,l4, angle d1 = 90° about t.y, partial");
   assert.match(ls.at(-1)!, /^    \d+ made — members\("e1"\) lists them$/);
-  const corner = m.line(f.twins[0][0]).refs[0];
+  const corner = m.line(f.twins[0][0]!).refs[0];
   assert.deepEqual((scope.rels as (n?: string) => string[])(corner), [`d1  revolution ${QUARTER} (90°) about t.y, 4 pairs`]);
   assert.equal(describePick(m, { name: "d1", kind: "relation", distance: 0 }), `d1  revolution ${QUARTER} (90°) about t.y, 4 pairs  ·  e1`);
-  assert.match(describePick(m, { name: f.twins[0][2], kind: "line", distance: 0 }), /·\s+e1$/);
+  assert.match(describePick(m, { name: f.twins[0][2]!, kind: "line", distance: 0 }), /·\s+e1$/);
   // A full turn says so, everywhere.
   rev(lines[0], "t.y");
   const ls2 = (scope.ls as () => string[])();

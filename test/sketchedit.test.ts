@@ -118,7 +118,7 @@ test("trim across a profile under an extrude regenerates the solid onto the face
   assert.ok(names.includes(cut) && names.includes(l[0]) && names.includes(l[3]) && !names.includes(l[1]), `outline ${names}`);
   solved(m);
   // Every twin is over its base by the depth.
-  for (const tw of f.twins.flat()) {
+  for (const tw of f.twins.flat() as string[]) {
     const e = m.entities.get(tw);
     if (e?.kind !== "line") continue;
     for (const p of e.refs) assert.ok(Math.abs(m.coords(p)[2] - 10) < 1e-6, `${p} on the lid`);
@@ -159,7 +159,7 @@ test("trim that opens a profile under an extrude trims both profiles and leaves 
     const { l } = rect(m, 0, 0, 40, 30);
     extrude(m, l[0], 10);
     seg(m, [20, 10], [20, -10]); // a stub across the bottom edge only
-    const lid = m.featureOf("e1", "extrude").twins[0][0];
+    const lid = m.featureOf("e1", "extrude").twins[0][0]!;
     trim(m, l[0], [30, 0, 0]);
     assert.ok(near(m.coords(m.line(l[0]).refs[1]), [20, 0, 0]));
     assert.ok(near(m.coords(m.line(lid).refs[1]), [20, 0, 10]), "the lid's edge is reined in with the base's");

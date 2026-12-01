@@ -35,7 +35,7 @@ export function plate(m: Model): Plate {
   const feature = extrude(m, lines[0], T);
   m.solve();
   const f = m.featureOf(feature, "extrude");
-  const lid = f.twins[0].map((l) => {
+  const lid = (f.twins[0] as string[]).map((l) => {
     const e = m.entities.get(l)!;
     if (e.kind !== "line") throw new Error("a rectangle's twin is a line");
     return e.refs[0];

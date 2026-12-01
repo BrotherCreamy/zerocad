@@ -685,7 +685,7 @@ export function surfacePlanar(model: Model, member: string, frame?: string | nul
     resolvedLoops = profileOfLoops(model, all, [smallest.i], plane).loops;
   }
   for (const loop of resolvedLoops) for (const m of loop) {
-    if (typeof m !== "string" && (isVirtual(model, m.from) || isVirtual(model, m.to))) {
+    if (typeof m !== "string" && (m.from === null || m.to === null || isVirtual(model, m.from) || isVirtual(model, m.to))) {
       throw new Error(`the face runs through a crossing no point marks (${m.from} or ${m.to}) — put a point there first`);
     }
   }

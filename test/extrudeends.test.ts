@@ -29,7 +29,7 @@ const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol * Math
 /** How far a feature's lid stands off its base along the tilted frame's +z: its first twin point's height. */
 function lidHeight(m: Model, feature: string, base: number[], uz: number[]): number {
   const f = m.featureOf(feature, "extrude");
-  const twin = m.entities.get(f.twins[0][0])!;
+  const twin = m.entities.get(f.twins[0][0]!)!;
   const at = twin.kind === "circle" ? m.coords(twin.center) : twin.kind === "line" ? m.coords(twin.refs[0]) : null;
   assert.ok(at, `a twin with a point: ${twin.kind}`);
   return at.reduce((s, c, i) => s + (c - base[i]) * uz[i], 0);
@@ -103,7 +103,7 @@ test("through all on a stepped body: through the boss and the plate under it", a
   m.solve();
   const bossTop = m.featureOf("e2", "extrude");
   // On the boss's top: its twin circle is a plane of its own.
-  const lidCircle = bossTop.twins[0][0];
+  const lidCircle = bossTop.twins[0][0]!;
   const hole = circleOn(m, lidCircle, onTop(p, 50, 30).map((c, i) => c + 15 * p.t.uz[i]), 4, p.t.uz);
   const e3 = extrude(m, hole, -1, { mode: "cut", end: "through" });
   m.solve();

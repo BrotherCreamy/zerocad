@@ -59,7 +59,9 @@ function edgeRows(model: Model, m: ProfileMember): EdgeRow[] {
       return [dot(c, unit(vecSub(own.slice(3, 6), own.slice(0, 3)), model.lengthFloor(), k))];
     },
   });
-  if (e.kind === "line") return [typeof m === "string" ? pts(e.refs[0], e.refs[1]) : pts(m.from, m.to)];
+  // A portion of a line runs between the line's own points: its direction is
+  // the line's, wherever along it the portion is, so the whole line gives the row.
+  if (e.kind === "line") return [pts(e.refs[0], e.refs[1])];
   if (e.kind === "spline" || e.kind === "bspline") {
     const p = (e as { points: string[] }).points;
     return p.slice(1).map((q, i) => pts(p[i], q));
@@ -159,7 +161,16 @@ export function profilePoints(model: Model, record: string): string[] {
   const members = profileMembers(model, record) ?? [];
   return [...new Set(members.flatMap((m) => {
     const e = model.entities.get(memberName(m));
-    return e ? model.refsOf(e).filter((q) => model.entities.get(q)?.kind === "point") : [];
+    if (!e) return [];
+    // A portion stands on the real points it runs between and, for a round
+    // one, its centre — never on the ends of the line it is part of, which
+    // are another face's corners (docs/plans/cut-keeps-no-points.md): a cut
+    // holds nothing of the person's that is not its own outline's.
+    if (typeof m !== "string") {
+      const centre = e.kind === "arc" || e.kind === "circle" ? [e.center] : [];
+      return [m.from, m.to, ...centre].filter((q): q is string => q !== null && model.entities.get(q)?.kind === "point");
+    }
+    return model.refsOf(e).filter((q) => model.entities.get(q)?.kind === "point");
   }))];
 }
 

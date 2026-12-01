@@ -904,7 +904,8 @@ function anchorsFor(model: Model, view: View, r: RelationEntry): Anchor[] {
       // first edge, which is where a person looks for what holds the hole's
       // end. One mark on a corner of the plate said nothing about the cut.
       const ends = extrudeOfEnd(model, r.name);
-      const rim = ends?.extent === "through" ? ends.twins[0]?.[0] : undefined;
+      // The lid's first twin member — a portion running to a crossing has none, and the far vertex alone is marked then.
+      const rim = ends?.extent === "through" ? ends.twins[0]?.find((t) => t !== null) ?? undefined : undefined;
       if (rim === undefined || !model.entities.has(rim) || !model.entities.has(str(args[0]))) {
         const name = firstNamed(model, r);
         return name ? [atEntity(model, view, name)] : [];

@@ -242,7 +242,7 @@ const ROWS: Record<string, Row> = {
       const ring: string = s.circ(o, 8, [0, 0, 1]);
       const e = extrude(m, ring, 10);
       const f = m.featureOf(e, "extrude");
-      const twin = f.twins[0][0];
+      const twin = f.twins[0][0]!;
       const rim = m.addPoint([8, 0, 10]).name; // a hand on the lid's rim: a point on it, dragged
       onCircle(m, rim, twin);
       return {

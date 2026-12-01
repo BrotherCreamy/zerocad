@@ -108,7 +108,7 @@ function box() {
 test("a solid's own edges — profile, twins, walls — are quiet while it has faces on screen, and drawn when it has none", async () => {
   await loadKernel();
   const { m, f, lines } = box();
-  const edges = [...lines, ...f.twins.flat(), ...f.walls];
+  const edges = [...lines, ...(f.twins.flat() as string[]), ...f.walls];
   const faced = quietEntities(m, { shaded: true, faced: new Set([f.name]) });
   for (const l of edges) assert.ok(faced.has(l), `${l} bounds a face`);
   // A solid that cannot be laid out has no faces, so no face layer draws its

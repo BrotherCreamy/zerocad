@@ -314,7 +314,7 @@ test("3D: a chain through an extrude's twins — a relation on the lid against o
   extrude(m, lines[0], 20);
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude");
-  const [lid0, lid1] = f.twins[0];
+  const [lid0, lid1] = f.twins[0] as string[];
   const lid = parallel(m, lid0, lid1);
   const report = conflict(m, [base, lid], "base against lid");
   assert.ok(report.collapsed.length > 0, "a collapse, not a failure");

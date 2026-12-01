@@ -233,8 +233,8 @@ test("a circle drawn over a solid's top face lies on the face, held to it by nam
   del(m, ground, m.circle(ground).center);
   // The face picked, as sketch on face picks it: the lid's own corners.
   const f0 = m.featureOf(e, "extrude");
-  const [a0, b0] = m.line(f0.twins[0][0]).refs;
-  m.setWorkPlane(`${a0}.${b0}.${m.line(f0.twins[0][3]).refs[0]}`);
+  const [a0, b0] = m.line(f0.twins[0][0]!).refs;
+  m.setWorkPlane(`${a0}.${b0}.${m.line(f0.twins[0][3]!).refs[0]}`);
   const circle = draw(at);
   const centre = m.circle(circle).center;
   assert.ok(near(m.coords(centre), [20, 15, 10], 1e-6), `on the top, not the ground: ${m.coords(centre)}`);
@@ -246,7 +246,7 @@ test("a circle drawn over a solid's top face lies on the face, held to it by nam
   // Set the depth: the circle rides with the lid, wherever the solve puts it.
   set(m, `${m.featureOf(e, "extrude").depth}.value`, 25);
   assert.equal(m.solve().solved, true);
-  const lidZ = m.coords(m.line(m.featureOf(e, "extrude").twins[0][0]).refs[0])[2];
+  const lidZ = m.coords(m.line(m.featureOf(e, "extrude").twins[0][0]!).refs[0])[2];
   const baseZ = m.coords(m.line(m.featureOf(e, "extrude").loops[0][0] as string).refs[0])[2];
   assert.ok(Math.abs(lidZ - baseZ - 25) < 1e-6, "the depth holds");
   assert.ok(Math.abs(m.coords(centre)[2] - lidZ) < 1e-6, `followed the lid: ${m.coords(centre)} at ${lidZ}`);
@@ -274,8 +274,8 @@ test("with the work plane set to a face, every click lands on it — what sketch
   const { m, e } = await block();
   const f = m.featureOf(e, "extrude");
   // The lid's own corners, as sketch on face would name them.
-  const [a, b] = m.line(f.twins[0][0]).refs;
-  const d = m.line(f.twins[0][3]).refs[0];
+  const [a, b] = m.line(f.twins[0][0]!).refs;
+  const d = m.line(f.twins[0][3]!).refs[0];
   m.setWorkPlane(`${a}.${b}.${d}`);
   const view = orbitBy(flatView(), 0.3, 0.2);
   const { ctx, at } = toolCtx(m, view);

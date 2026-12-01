@@ -126,7 +126,7 @@ test("a feature names its body: the body is construction — reference, left out
   assert.ok(m.isConstruction(e), "the flag is on the body's first feature");
   assert.deepEqual(last(m), { op: "construction", args: [e] }, "journalled as the body");
   assert.ok(lines.every((l) => !m.isConstruction(l)), "never its profile");
-  assert.ok([...f.twins.flat(), ...f.walls].every((n) => !m.isConstruction(n)), "nor what it made: the lines are not what is reference, the body is");
+  assert.ok([...(f.twins.flat() as string[]), ...f.walls].every((n) => !m.isConstruction(n)), "nor what it made: the lines are not what is reference, the body is");
   const { stepExport } = await import("../src/step.ts");
   assert.throws(() => stepExport(m), new RegExp(`${e}: construction`), "a construction body is not exported");
   const { organiserSections } = await import("../src/organiser.ts");
@@ -242,7 +242,7 @@ test("a feature's outline member flagged leaves the extrude open — the line is
   hole(m, e, c);
   assert.equal(m.featureOf(e).loops.length, 2, "the ring is a hole");
   const f = m.featureOf(e, "extrude");
-  const twin = f.twins[0][1];
+  const twin = f.twins[0][1]!;
   assert.deepEqual(construction(m, lines[1]), [lines[1], twin], "the line and its partner on the lid, as one edit to both profiles");
   assert.equal(m.featureOf(e, "extrude").open, true, "the extrude stands, open");
   assert.ok(!m.featureOf(e).loops[0].includes(lines[1]), "and no longer sweeps the line");
@@ -266,7 +266,7 @@ test("a hole's member made construction fills the hole: journalled as the region
   const { m, lines, c } = await solidSketch();
   const e = extrude(m, lines[0], 20);
   hole(m, e, c);
-  const twin = m.featureOf(e).twins[1][0];
+  const twin = m.featureOf(e).twins[1][0]!;
   const n = m.journal.length;
   assert.deepEqual(construction(m, c), [c]);
   assert.equal(m.isConstruction(c), true);

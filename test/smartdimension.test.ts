@@ -91,7 +91,7 @@ test("a face is named as the kernel names it, and maps to what made it", () => {
   // An edge between two of its faces is the entity it is.
   const f = m.featureOf(e, "extrude");
   assert.equal(edgeSource(m, `${e}.base|${e}.m1`), lines[1]);
-  assert.equal(edgeSource(m, `${e}.lid|${e}.m1`), f.twins[0][1]);
+  assert.equal(edgeSource(m, `${e}.lid|${e}.m1`), f.twins[0][1]!);
   const side = edgeSource(m, `${e}.m0|${e}.m1`)!;
   assert.ok(f.walls.includes(side), "the wall line at the corner the two share");
   assert.ok(m.line(side).refs.includes(m.line(lines[0]).refs[1]));
@@ -109,8 +109,8 @@ test("two opposite walls of a block are two lines: the distance between them is 
   solved(m);
   // The block is wider: the lid's far edge moved with its base.
   const f = m.featureOf(e, "extrude");
-  const [a, b] = [m.line(f.twins[0][0]).refs[0], m.line(f.twins[0][2]).refs[0]];
-  const width = measured(m, ["dist", f.twins[0][0], f.twins[0][2]]);
+  const [a, b] = [m.line(f.twins[0][0]!).refs[0], m.line(f.twins[0][2]!).refs[0]];
+  const width = measured(m, ["dist", f.twins[0][0]!, f.twins[0][2]]);
   close(width, 45, 1e-6, "the lid followed");
   void a; void b;
 });
@@ -162,7 +162,7 @@ test("a point to a face is fdist: setting it moves the point, and it survives sa
   solved(m);
   set(m, `${d}.value`, 5);
   solved(m);
-  const lid = m.coords(m.line(m.featureOf(e, "extrude").twins[0][0]).refs[0]);
+  const lid = m.coords(m.line(m.featureOf(e, "extrude").twins[0][0]!).refs[0]);
   close(Math.abs(dotN(sub(m.coords(p), lid), t.uz)), 5, 1e-6, "five above the lid, square to it");
   const back = open(save(m), 3);
   solved(back);
@@ -443,7 +443,7 @@ test("the tool: two faces then a click — and a lid with its base opens the dep
   assert.deepEqual([last.op, ...last.args], ["dist", lines[0], lines[2], 30]);
   const f = m.featureOf(e, "extrude");
   const twin = [...m.relations.values()].at(-1)!;
-  assert.deepEqual([twin.op, ...twin.args, twin.twin?.of], ["dist", f.twins[0][0], f.twins[0][2], 30, last.name]);
+  assert.deepEqual([twin.op, ...twin.args, twin.twin?.of], ["dist", f.twins[0][0]!, f.twins[0][2]!, 30, last.name]);
   const two = scripted(m, [face(`${e}.lid`), face(`${e}.base`), null]);
   const t2 = new DimensionTool(two.ctx);
   const n = m.relations.size;

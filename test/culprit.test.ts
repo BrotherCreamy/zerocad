@@ -269,7 +269,7 @@ test("3D: a feature's own relations are still background — a conflict through 
   extrude(m, lines[0], 20);
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude");
-  const lid = parallel(m, f.twins[0][0], f.twins[0][1]);
+  const lid = parallel(m, f.twins[0][0]!, f.twins[0][1]!);
   const { conflicts } = conflictsOf(m);
   assert.deepEqual(conflicts, [{ culprit: lid, set: [base], found: true }]);
   assert.equal(conflicts.some((c) => c.culprit === f.depth || c.set.includes(f.depth!)), false, "the extrusion is in no answer");

@@ -781,7 +781,7 @@ export function neocadScope(h: EnvHandles): Bag {
      */
     region: (member: string, frame?: string | null, face?: unknown, at?: unknown) =>
       said((notes) => {
-        const r = region(model, member, frame ?? planeForRegion(member), face, at, notes);
+        const r = region(model, member, frame ?? planeForRegion(member), face, at, undefined, notes);
         notes.unshift(regionText(model, r));
         return r;
       }),

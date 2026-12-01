@@ -319,7 +319,7 @@ test("the Onshape sequence: a circle sketched on a wall and extruded a positive 
   const fromCentroid = (q: number[]) => Math.hypot(...sub(q, centroid));
   assert.ok(fromCentroid(lidCentre) > fromCentroid(wall) + 5.9, `${fromCentroid(lidCentre)} beyond ${fromCentroid(wall)}`);
   // The boss's rim faces as its base does, and there is no lid frame.
-  const rim = m.circle(g.twins[0][0]);
+  const rim = m.circle(g.twins[0][0]!);
   assert.ok(near(m.normalOf(rim.name), m.normalOf(boss), 1e-9));
   assert.equal(g.top, undefined, "and there is no lid frame to stand there");
 

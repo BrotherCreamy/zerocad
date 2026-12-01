@@ -121,7 +121,7 @@ test("a sketch fillet on an extruded corner keeps the two lines and the corner �
   const [s0, s1] = [standsFor(m, L[0]), standsFor(m, L[1])];
   assert.deepEqual([m.line(s0).refs, m.line(s1).refs], [[P[0], t1], [t2, P[2]]], "the shorter lines, from each far end to the tangent point");
   assert.deepEqual(f().loops, [[L[2], L[3], s0, arc, s1]]);
-  assert.deepEqual(f().twins[0].map((n) => m.entities.get(n)!.kind), ["line", "line", "line", "arc", "line"]);
+  assert.deepEqual((f().twins[0] as string[]).map((n) => m.entities.get(n)!.kind), ["line", "line", "line", "arc", "line"]);
   assert.equal(m.entities.size - before.entities, 6 + 8, "six made by the cut, eight by the lid following it");
   assert.equal(f().aside!.length, 7, "two lines and their twins, the corner and its twin, the chord");
   // The two construction lines are still a pair: a relation on one is twinned to the other.
@@ -222,7 +222,7 @@ test("a list of both kinds of edge: the kernel's record for the rims, the sketch
 
 test("a solid standing on the lid is cut at that corner too — the same cut seen from the other profile — and the body stays one valid body", { skip }, async () => {
   const { m, L, f } = await block();
-  const e2 = extrude(m, f().twins[0][0], 6, ORIGIN);
+  const e2 = extrude(m, f().twins[0][0]!, 6, ORIGIN);
   ok(m);
   assert.equal(m.featureOf(e2, "extrude").mode, "add");
   const before = await body(m);
@@ -234,7 +234,7 @@ test("a solid standing on the lid is cut at that corner too — the same cut see
   assert.equal(g.loops[0].length, 5);
   assert.equal(g.aside!.length, 7, "the lid's two lines and corner, their twins on e2's lid, and the chord: set aside on e2 as on e1");
   assert.ok(g.aside!.every((n) => m.isConstruction(n)));
-  assert.ok(g.loops[0].includes(f().twins[0][f().loops[0].indexOf(arc)]), "e2's profile runs along e1's twin arc");
+  assert.ok(g.loops[0].includes(f().twins[0][f().loops[0].indexOf(arc)]!), "e2's profile runs along e1's twin arc");
   const after = await body(m);
   assert.ok(after.valid);
   assert.ok(Math.abs(after.volume - (before.volume - filletCut(5, 16))) < 1e-6, `${after.volume} for ${before.volume}`);
@@ -245,7 +245,7 @@ test("a second cut at the far end of a line set aside cuts the shorter line in i
   const arcs = [0, 1, 2, 3].map((i) => fillet(m, L[i], L[(i + 1) % 4], 5));
   ok(m);
   assert.ok(L.every((l) => m.isConstruction(l)) && P.every((p) => m.isConstruction(p)), "the rectangle as drawn, all construction");
-  const real = [...m.entities.values()].filter((e) => e.kind === "line" && !m.isConstruction(e.name) && !f().walls.includes(e.name) && !f().twins.flat().includes(e.name));
+  const real = [...m.entities.values()].filter((e) => e.kind === "line" && !m.isConstruction(e.name) && !f().walls.includes(e.name) && !(f().twins.flat() as string[]).includes(e.name));
   assert.equal(real.length, 4, `four shorter lines on the base, not a construction line stacked on a construction line: ${real.map((e) => e.name)}`);
   assert.equal(f().loops[0].length, 8);
   assert.deepEqual([...findLoops(m)].filter((l) => l.members.length === 8).length, 2, "the rounded loop on each profile");
@@ -338,9 +338,9 @@ test("a construction frame is a reference plane: never the plane a feature is la
   construction(n, base);
   // A boss drawn on its lid: a body of its own, not an add into the reference body.
   const f = n.featureOf(base, "extrude");
-  const boss = extrude(n, f.twins[0][0], 5, ORIGIN);
+  const boss = extrude(n, f.twins[0][0]!, 5, ORIGIN);
   assert.equal(n.featureOf(boss).mode, undefined, `a new body, not joined to a construction one: ${defaultMode(n, n.featureOf(boss)).mode}`);
-  assert.equal(extrude(n, f.twins[0][0], 3, ORIGIN, { mode: "add", into: base }), "e3", "named, it joins");
+  assert.equal(extrude(n, f.twins[0][0]!, 3, ORIGIN, { mode: "add", into: base }), "e3", "named, it joins");
   assert.equal(n.featureOf("e3").mode, "add");
   del(n, "e3");
   const exported = stepExport(n);
