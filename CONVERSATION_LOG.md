@@ -71,9 +71,13 @@ entry rewritten then.
 — linked to the circle by nothing but the plane — tilts 0.2 at a corner to
 let the hand have its way; before, the crossings' points did that job and
 the box bent. The spec's "box unmoved to 1e-6" is met for the box's shape
-and, with a corner fixed (the unit test), its place; a free body drifts
-about 1e-4 a station in the rigid motions nothing holds, and the walkthrough
-says so. A drag's frames also showed something the settled drawing never
+only with its corners fixed (the unit test); the walkthrough's free box,
+its size held by nothing either, drifts up to 1.2e-3 on a side by finger
+and 1.5e-3 at a corner over the longest station, and the reason
+is a relation, not the drag plane: the through-all end holds a base corner
+on the cut's far cap, and the cap's lag within a frame tugs the box along
+its normal by a hair. The walkthrough holds the shape and the place to
+1e-2, and says why. A drag's frames also showed something the settled drawing never
 does: for a frame the circle lags its plane and is off the lid's sheet, so
 the cut "cuts nothing" for that frame, and the log said so mid-drag. The
 kernel's report is held until the hand lifts — a drag's frames are

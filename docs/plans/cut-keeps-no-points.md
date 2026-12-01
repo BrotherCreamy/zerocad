@@ -152,12 +152,17 @@ inward until wholly on the face, a round hole (`box-through-hole`'s form at
 this radius); back, the notch; clear off the plate, nothing cut — the cut's
 row says *cuts nothing*, the regions list says `rg2 l5–l8 ∩ c1 — empty as
 the drawing stands`, the body is the plain plate; back, the notch. The
-radius holds to 1e-6 throughout. **The box:** its shape holds to 1e-6
-(every side and both diagonals), and its place to 1e-3 — the walkthrough's
-box is a free body, as the owner's was, and drifts about 1e-4 a station in
-the rigid motions nothing holds, under a drag's damped steps; the unit
-test's box has its corners fixed and holds its place to 1e-6
-(test/keptsizes.test.ts). The drags are in the lid's plane, which the
+radius holds to 1e-6 throughout. **The box:** its shape (every side and
+both diagonals) and its place hold to 1e-2 — the walkthrough's box is a
+free body, as the owner's was, its size and place held by nothing, and it
+drifts in those motions under a drag's damped steps: the through-all end
+holds a base corner on the cut's far cap, whose lag within a frame tugs
+the box by a hair (measured 1.2e-3 on a side by finger and 1.5e-3 at a
+corner over the longest station, 32 along the lid; the owner's went from
+26 × 35 to 38 × 96). The spec's 1e-6 is a statement about a held box: the
+unit test's has its corners fixed and holds to 1e-6
+(test/keptsizes.test.ts). Whether a free body should move at all under a
+drag of something held on it is the drag question filed above. The drags are in the lid's plane, which the
 engine already does for a point held on a plane (bug 83); the old
 24-pixel screen nudge pulled the centre a hair off the lid and the free box
 tilted 0.2 at a corner to meet it — the drag question filed above, seen.

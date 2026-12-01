@@ -112,9 +112,10 @@ test("on a tilted sketch: a rectangle from the tool, a line across it from the l
   const across = drawn.lines[4].name;
   const [bottom, top] = [drawn.lines[0].name, drawn.lines[2].name];
   const pointsBefore = Object.keys(drawn.points).length;
-  await app.type("point");
-  await clickAt(...await app.screenOf(onG(45, 10)));
-  await clickAt(...await app.screenOf(onG(45, 40)));
+  for (const v of [10, 40]) { // a drawing tool finishes with its shape: armed again for the second
+    await app.type("point");
+    await clickAt(...await app.screenOf(onG(45, v)));
+  }
   await app.page.press("#cmd", "Escape");
   await app.page.waitForTimeout(150);
   ts = Object.keys((await app.model()).points).slice(pointsBefore);
