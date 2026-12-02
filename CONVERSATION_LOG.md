@@ -38,20 +38,25 @@ point could not tell — two loops that cross are told apart from one wholly
 inside the other by the cells of the drawing, since a cell running along
 both is where they cross.
 
-**A free-ended line across a face is refused, not guessed.** The two halves
-it makes are inside and outside the same closed loops; nothing in the
-drawing says which one a press meant, and the old build's answer — the
-cell under the click — was exactly the assumption the owner's words rule
-out (a region is what its signature says, and the signature cannot say
-"this half"). So the press says so, in words, and the stepped block is drawn
-with the line's ends held on the edges, which the line tool does when the
-click lands on one. Every test that drew a free line across and expected a
-half was changed to hold the ends, and says why in the file. The
-alternative — hold the ends on the press's behalf — is a relation the
-person did not ask for, filed as a decision the owner can veto. A trim's
-consequence is filed the same way: a trim by a free-ended cutter leaves the
-solid's region open until the far edge is trimmed too, and the trim is the
-one operation that tells its regions which loop their edge is in now.
+**A free-ended line across a face splits it by side, not by guess.** The
+first build of the rule refused a press on either half: the two are inside
+and outside the same closed loops, and the signature as first written could
+not say "this half". That was a regression against the register's stepped
+block from one sketch (a free line across a face, each half extruded), and
+the coordinator pointed out it was not required by the rule — the drawing
+*does* say which half: the line has a direction, and a point is on its left
+or its right. So the signature records, for each line that cuts the face
+without closing a loop, which side of its infinite carrier the press was
+on (seen down the plane's normal), and for each arc whether the press was
+in or out of its whole circle. Read later with the line where it is now,
+the half follows the line as it is dragged, is the whole face once the line
+has left it, and is empty past the far edge — the lens's behaviour for a
+straight cutter, with nothing held on the person's behalf. A spline or
+ellipse has no side, and a press on a piece one makes is refused in words,
+with that reason. A trim's consequence is filed as a decision: a trim by a
+free-ended cutter leaves the solid's region open until the far edge is
+trimmed too, and the trim is the one operation that tells its regions which
+loop their edge is in now.
 
 **Old files: every old expansion made points, and the entry must stop
 saying so.** The first cut gave only format 25's expansion the job of making

@@ -14,24 +14,34 @@
 //   stable name, its members' (`loopKey`). A cell between two crossings, the
 //   lens where a circle overlaps the plate, has none: the next drag can move
 //   or remove it.
-// - **The signature** is, for every closed loop in the region's plane when
-//   it was made, whether the pressed point (or the face named) was inside it
-//   or outside it (`cellSignature`). It is journalled with the region and
+// - **The signature** is, of the closed loops in the region's plane when it
+//   was made, the innermost the pressed point (or the face named) was inside
+//   of and those sharing an edge with its cell that it was outside of
+//   (`faceSignature`) — and, for each open curve that cut the face without
+//   closing a loop, **which side** of it the face is on: a line's left or
+//   right of its own direction seen down the plane's normal, an arc's in or
+//   out of its whole circle (`sideOf`). It is journalled with the region and
 //   never read again from the drawing.
 // - **The region at any time** is the set of points of the plane with that
 //   signature now, with each later step (`subtract`, `add`, `intersect`)
 //   applied to it as the boolean it is. Computed over the cells `findLoops`
 //   gives — the pieces the drawing is cut into, crossings and all — each
-//   asked of each loop (`cellInside`), and read off the walk where a cell
-//   runs along the loop, so no sample point is ever on an edge.
+//   asked of each loop (`cellInside`) and of each cutting curve (`onSide`),
+//   read off the walk where a cell runs along the loop, else by the
+//   majority of its boundary points off the curve, so no sample point on an
+//   edge ever decides. A named loop is found again as the loop its entities
+//   form on their own (`namedLoop`), so a line later drawn across the plate
+//   does not take the plate's region away.
 //
 // So the owner's lens is "inside c1 and inside l5–l8": pull the circle onto
 // the face and the set is the whole disc, a round hole; pull it halfway off
 // and it is the lens again; pull it clear and it is empty, and the row says
-// so. A free line across a face, held at neither end, is on no closed loop
-// and bounds nothing here — joined means held (loops.ts), and nothing holds
-// it there. Held at both ends (what the line tool infers when it starts and
-// ends on an edge) it makes two loops, and the halves are regions.
+// so. A free line across a plate, held at neither end, closes no loop, but
+// a straight line has a side: the left half is "inside l1–l4, left of l5",
+// the right half is right of it, and both follow the line as it moves — the
+// stepped block of the register, with no point made at the crossings and
+// nothing holding the line there. A spline or an ellipse has no side, and
+// a press on a cell one of those cuts out is refused in words (`alike`).
 //
 // **What a feature is drawn and built from** is this, every time
 // (`featureOutline`): the region's boundary as the drawing stands, with the
@@ -43,7 +53,7 @@
 // outline), above loops.ts and model.ts. Nothing here journals, names or
 // moves anything.
 
-import { isClosedEntity, memberName, type FeatureEntry, type Model, type Portion, type ProfileMember, type RegionEntry, type RegionStep } from "./model.ts";
+import { isClosedEntity, memberName, type FeatureEntry, type Model, type Portion, type ProfileMember, type RegionEntry, type RegionSide, type RegionStep } from "./model.ts";
 import { closedLoops, findLoops, insideLoop, isVirtual, loopKey, onLoop, parallel, type Loop, type LoopMember } from "./loops.ts";
 import { arcPoint } from "./arcgeom.ts";
 import { curveFrame, curvePath, planeAxes } from "./curveplane.ts";
@@ -329,10 +339,83 @@ export function cellIndex(all: readonly Loop[], cell: Loop): number {
   return all.findIndex((l) => coplanarLoops(l, cell) && key(l) === want);
 }
 
-/** A region's signature, as a step keeps it: the loops it is inside and outside, each as its members' names. */
+/**
+ * A region's signature, as a step keeps it: the loops it is inside and
+ * outside, each as its members' names, and the side of each open curve that
+ * cut its face (`sides`, model.ts's `RegionStep`).
+ */
 export interface Signature {
   inside: string[][];
   outside: string[][];
+  sides?: [string, RegionSide][];
+}
+
+/**
+ * **Which side of an open curve a cell lies**, seen down `normal`: a line's
+ * `left` or `right` of its own direction, an arc's `in` or `out` of its whole
+ * circle — by the majority of the cell's boundary points off the curve's
+ * own carrier, as `cellInside` judges a loop. Null for a curve with no side
+ * (a spline, an ellipse), or one that is gone.
+ */
+export function sideOf(model: Model, cell: Loop, name: string, normal: readonly number[]): RegionSide | null {
+  const e = model.entities.get(name);
+  if (!e) return null;
+  let test: ((p: number[]) => number) | null = null;
+  if (e.kind === "line") {
+    const [a, b] = e.refs.map((p) => lift3(model.coords(p)));
+    const d = sub3(b, a);
+    const len = Math.hypot(...d);
+    if (len === 0) return null;
+    test = (p) => {
+      const w = sub3(lift3(p), a);
+      const c = [d[1] * w[2] - d[2] * w[1], d[2] * w[0] - d[0] * w[2], d[0] * w[1] - d[1] * w[0]];
+      return dot3(c, [...normal]) / len;
+    };
+  } else if (e.kind === "arc" || e.kind === "circle") {
+    const f = curveFrame(model, e);
+    if (!f) return null;
+    test = (p) => f.r - Math.hypot(...sub3(lift3(p), f.center));
+  } else {
+    return null;
+  }
+  const tol = 1e-6 * Math.max(1, Math.sqrt(Math.abs(cell.area)));
+  let pos = 0, neg = 0;
+  for (const p of samplesOf(model, cell)) {
+    const v = test(p);
+    if (Math.abs(v) <= tol) continue;
+    if (v > 0) pos++;
+    else neg++;
+  }
+  if (pos === neg) return null;
+  if (e.kind === "line") return pos > neg ? "left" : "right";
+  return pos > neg ? "in" : "out";
+}
+
+/** Whether a cell lies on `side` of the open curve `name` — or the curve is gone, which constrains nothing. */
+export function onSide(model: Model, cell: Loop, name: string, side: RegionSide, normal: readonly number[]): boolean {
+  if (!model.entities.has(name)) return true;
+  const now = sideOf(model, cell, name, normal);
+  return now === null || now === side;
+}
+
+/**
+ * The open curves that cut a cell without closing a loop — bounding it at a
+ * crossing and in no closed loop of the drawing (`closed`): a plate's edge
+ * that a free line crosses is in the plate's loop, and is not one. Those
+ * with a side first, and those with none (a spline, an ellipse).
+ */
+function cutters(model: Model, cell: Loop, closed: readonly Loop[]): { sided: string[]; sideless: string[] } {
+  const sided: string[] = [], sideless: string[] = [];
+  const looped = new Set(closed.flatMap((l) => l.members.map((m) => m.name)));
+  for (const m of cell.members) {
+    const cut = (v: string | null) => v !== null && isVirtual(model, v);
+    if (!cut(m.from) && !cut(m.to)) continue;
+    const e = model.entities.get(m.name);
+    if (!e || isClosedEntity(e) || looped.has(m.name)) continue;
+    const list = e.kind === "line" || e.kind === "arc" ? sided : sideless;
+    if (!list.includes(m.name)) list.push(m.name);
+  }
+  return { sided, sideless };
 }
 
 /**
@@ -372,7 +455,7 @@ function sortedNames(loop: Loop): string[] {
  *   what is inside it (operations.ts, `region`). One elsewhere on the sheet
  *   shares none either, and has nothing to do with this face.
  */
-export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop): Signature {
+export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop, normal: readonly number[] = cell.plane.normal): Signature {
   const sheet = closed.filter((l) => coplanarLoops(l, cell));
   const containing = sheet.filter((l) => cellInside(model, cell, l));
   // One containing loop wholly inside another: they share no entity, no cell
@@ -388,7 +471,16 @@ export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop)
   const innermost = containing.filter((l) => !containing.some((o) => o !== l && wholly(o, l)));
   const names = new Set(cell.members.map((m) => m.name));
   const outside = sheet.filter((l) => !containing.includes(l) && l.members.some((m) => names.has(m.name)));
-  return { inside: innermost.map(sortedNames), outside: outside.map(sortedNames) };
+  // The open curves that cut the face without closing a loop — a line drawn
+  // across it with a free end, an arc through it — and which side of each
+  // the face is on: what tells the two halves of a split face apart, and
+  // follows the line as it moves.
+  const sides: [string, RegionSide][] = [];
+  for (const n of cutters(model, cell, closed).sided) {
+    const s = sideOf(model, cell, n, normal);
+    if (s !== null) sides.push([n, s]);
+  }
+  return { inside: innermost.map(sortedNames), outside: outside.map(sortedNames), ...(sides.length ? { sides } : {}) };
 }
 
 /** A few points along each member of a loop — what a sampling question about it is asked of. */
@@ -429,7 +521,7 @@ export function loopSignature(model: Model, closed: readonly Loop[], loop: Loop)
  * a loop it is inside of cannot be found, so the caller says so by name.
  */
 export function signatureCells(model: Model, all: readonly Loop[], closed: readonly Loop[], sig: Signature,
-                               plane?: Loop["plane"]): { cells: number[]; loops: Loop[] } | null {
+                               plane?: Loop["plane"], normal?: readonly number[]): { cells: number[]; loops: Loop[] } | null {
   const loops: Loop[] = [];
   const ins: Loop[][] = [];
   for (const names of sig.inside) {
@@ -442,31 +534,36 @@ export function signatureCells(model: Model, all: readonly Loop[], closed: reado
   loops.push(...outs);
   const first = plane ?? loops[0]?.plane;
   if (!first) return null;
+  const n = normal ?? first.normal;
   const cells = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], { plane: first })
-    && ins.every((found) => found.some((l) => cellInside(model, all[i], l))) && outs.every((l) => !cellInside(model, all[i], l)));
+    && ins.every((found) => found.some((l) => cellInside(model, all[i], l))) && outs.every((l) => !cellInside(model, all[i], l))
+    && (sig.sides ?? []).every(([c, s]) => onSide(model, all[i], c, s, n)));
   return { cells, loops };
 }
 
 /**
  * **The cells a press cannot be told from**: those its signature picks out
- * besides the pressed cell and the cells inside it. A line drawn across a
- * face with a free end closes no loop, so the two cells it splits the face
- * into have one signature between them; a region made of either would be
- * both, and a press there is refused in these words rather than made of
- * the wrong thing (`region`, operations.ts).
+ * besides the pressed cell and the cells inside it. A face cut by a curve
+ * with no side — a spline, an ellipse — gives the cells either side of it
+ * one signature between them; a region made of either would be both, and a
+ * press there is refused in these words rather than made of the wrong thing
+ * (`region`, operations.ts).
  */
-export function alike(model: Model, all: Loop[], closed: readonly Loop[], index: number, sig: Signature): number[] {
-  const picked = signatureCells(model, all, closed, sig, all[index].plane);
+export function alike(model: Model, all: Loop[], closed: readonly Loop[], index: number, sig: Signature, normal?: readonly number[]): number[] {
+  const picked = signatureCells(model, all, closed, sig, all[index].plane, normal);
   if (!picked) return [];
   return picked.cells.filter((i) => i !== index && !within(model, all, i, index));
 }
 
 /** The refusal for a press the drawing cannot tell from `others` (`alike`). */
-export function alikeRefusal(all: Loop[], index: number, others: readonly number[]): string {
+export function alikeRefusal(model: Model, all: Loop[], index: number, others: readonly number[]): string {
   const name = (i: number) => loopLabel(all[i].members.map((m) => m.name));
-  return `the face ${name(index)} cannot be told from ${others.map(name).join(", ")} — a region is inside the drawing's closed loops `
-    + "and outside others, and both faces are inside and outside the same ones. A line with a free end closes no loop: "
-    + "hold its ends on the edges it crosses (a line drawn from edge to edge is), and each side is a loop of its own";
+  const { sideless } = cutters(model, all[index], closedLoopsOf(model));
+  const why = sideless.length
+    ? `${sideless.join(", ")} cuts the face without closing a loop, and a ${sideless.map((n) => model.entities.get(n)?.kind ?? "curve").join("/")} has no side. `
+      + "Hold its ends on the edges it crosses, and each piece is a loop of its own"
+    : "A region is inside the drawing's closed loops, outside others and on a side of each line or arc across it, and both faces answer alike";
+  return `the face ${name(index)} cannot be told from ${others.map(name).join(", ")} — ${why}`;
 }
 
 /**
@@ -533,7 +630,7 @@ function signatureOf(model: Model, r: RegionEntry, first: RegionStep): Signature
     }
     return sig;
   }
-  return { inside: first.inside, outside: first.outside };
+  return { inside: first.inside, outside: first.outside, ...(first.sides ? { sides: first.sides } : {}) };
 }
 
 /**
@@ -611,10 +708,11 @@ export function settleSignature(model: Model, name: string): Signature | null {
     mine = mine.filter((i) => depth(i) === deepest);
   }
   if (mine.length !== 1) return null;
-  const sig = faceSignature(model, closedLoopsOf(model), all[mine[0]]);
+  const sig = faceSignature(model, closedLoopsOf(model), all[mine[0]], axes.n);
   if (!sig.inside.length) return null;
   first.inside = sig.inside;
   first.outside = sig.outside;
+  if (sig.sides) first.sides = sig.sides;
   // The entry that made the region, found by what it says — a `region` with
   // this member, plane and face and no signature yet — given the signature.
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -676,7 +774,11 @@ export function regionValue(model: Model, name: string, all: Loop[] = cellsOf(mo
     if (v === undefined) { v = cellInside(model, all[i], loop); m.set(i, v); }
     return v;
   };
-  let cells = new Set(sheet.filter((i) => ins.every((l) => isIn(i, l)) && outs.every((l) => !isIn(i, l))));
+  // Inside every loop it is inside of, outside every one it is outside of,
+  // and on the recorded side of each open curve across it — a curve since
+  // gone constrains nothing, as a loop it is outside of does.
+  let cells = new Set(sheet.filter((i) => ins.every((l) => isIn(i, l)) && outs.every((l) => !isIn(i, l))
+    && (sig.sides ?? []).every(([c, s]) => onSide(model, all[i], c, s, axes.n))));
   const loops: (Loop | null)[] = [first];
   for (const step of chain.slice(1)) {
     const names = step.face.map(memberName);
@@ -1072,7 +1174,8 @@ function evaluateSteps(model: Model, r: RegionEntry, all: Loop[], closed: Loop[]
   const outs = sig.outside.flatMap((n) => findNamed(model, level, n));
   const sheet = all.map((_, i) => i).filter((i) => coplanarLoops(all[i], cell));
   const parent = sheetParents(model, all, sheet);
-  const cells = new Set(sheet.filter((i) => ins.every((l) => cellInside(model, all[i], l)) && outs.every((l) => !cellInside(model, all[i], l))));
+  const cells = new Set(sheet.filter((i) => ins.every((l) => cellInside(model, all[i], l)) && outs.every((l) => !cellInside(model, all[i], l))
+    && (sig.sides ?? []).every(([c, s]) => onSide(model, all[i], c, s, cell.plane.normal))));
   const named = new Set([...ins, ...outs].map(loopKey));
   return { all, closed, loops: [ins[0] ?? null], parent, cells, plane: { origin: cell.plane.origin, normal: cell.plane.normal }, named };
 }

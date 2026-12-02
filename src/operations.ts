@@ -13,7 +13,7 @@ import {
   Model, ORIGIN, SETTABLE_PROPERTY, endName, endRelation, entityKind, extrudeOfDepth, extrudeOfEnd, isClosedEntity, isCurveKind, memberName,
   parseValueRef, referentOf, referentsOf, valueArgIndex,
   EXTENTS, FEATURE_MODES, isShellFeature, parseFaceName, wallName, type BlendFeature, type Entity, type Expansion, type Extent, type ExtrudeFeature, type FeatureDraft,
-  type FeatureEntry, type FeatureMode, type ModifierFeature, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionStep,
+  type FeatureEntry, type FeatureMode, type ModifierFeature, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionSide, type RegionStep,
   type ShellFeature, type SurfaceEntry,
 } from "./model.ts";
 import { shellThickness } from "./relations/blend.ts";
@@ -2699,6 +2699,7 @@ function renameInRegions(model: Model, job: Rounding): void {
       // arc the cut adds is found by the superset rule (regions.ts, `regionValue`).
       if (st.inside) st.inside = st.inside.map((l) => l.map(rename));
       if (st.outside) st.outside = st.outside.map((l) => l.map(rename));
+      if (st.sides) st.sides = st.sides.map(([c, s]) => [rename(c), s]);
     }
   }
   model.revision++;
@@ -3953,8 +3954,10 @@ export function regionText(model: Model, name: string): string {
     const l = findNamed(model, closed, names);
     return l.length === 1 ? loopLabel(faceNames(l[0])) : signatureLabel(names);
   };
+  // Each open curve across the face with the side the face is on: `left of l5`, `inside a1's circle`.
+  const sideOf = ([c, s]: [string, RegionSide]) => (s === "left" || s === "right" ? `${s} of ${c}` : `${s === "in" ? "inside" : "outside"} ${c}'s circle`);
   const head = first.inside?.length
-    ? first.inside.map(label).join(" ∩ ") + (first.outside ?? []).map((l) => ` − ${label(l)}`).join("")
+    ? first.inside.map(label).join(" ∩ ") + (first.outside ?? []).map((l) => ` − ${label(l)}`).join("") + (first.sides ?? []).map((p) => `, ${sideOf(p)}`).join("")
     : loopLabel(first.face);
   const steps = rest.map((s) => ` ${REGION_SYMBOL[s.op]} ${loopLabel(s.face)}`).join("");
   let state = "";
@@ -4101,13 +4104,14 @@ export function region(model: Model, member: string, frame?: string | null, face
     plane = frame ?? orientingPlane(model, all[mine[0]]);
     names = faceNames(all[mine[0]]);
     pressed = world ? pressedIn(model, plane, world) ?? undefined : undefined;
-    sig = faceSignature(model, closedLoopsOf(model), all[mine[0]]);
+    const n = planeAxes(model, plane)?.n ?? all[mine[0]].plane.normal;
+    sig = faceSignature(model, closedLoopsOf(model), all[mine[0]], n);
     if (!sig.inside.length) {
       throw new Error(`"${member}"'s face is inside no closed loop of the drawing — a region is inside the loops it is pressed in, `
         + "and a face bounded only by crossings is inside none. Hold the edges that make it (a line from edge to edge is held at both ends)");
     }
-    const others = alike(model, all, closedLoopsOf(model), mine[0], sig);
-    if (others.length) throw new Error(alikeRefusal(all, mine[0], others));
+    const others = alike(model, all, closedLoopsOf(model), mine[0], sig, n);
+    if (others.length) throw new Error(alikeRefusal(model, all, mine[0], others));
     if (counted) {
       const typed = givenFace(face, member, "region");
       notes.push(`the face ${loopLabel(typed)} is in several loops; taken: the ${describeLoop(all[mine[0]], all)}, `
@@ -4138,11 +4142,15 @@ function givenWorldPoint(model: Model, at: unknown): number[] {
 /** A journal's signature, checked for shape and copied: `{ inside: [[names…]…], outside: [[names…]…] }`. */
 function givenSignature(sig: unknown): Signature {
   const list = (v: unknown): v is string[][] => Array.isArray(v) && v.every((l) => Array.isArray(l) && l.length > 0 && l.every((n) => typeof n === "string"));
-  const s = sig as { inside?: unknown; outside?: unknown } | null;
-  if (!s || typeof s !== "object" || !list(s.inside) || !list(s.outside)) {
-    throw new Error("a region's signature is { inside: [[…names]], outside: [[…names]] } — the closed loops its face lies inside and outside of");
+  const SIDES = ["left", "right", "in", "out"];
+  const sides = (v: unknown): v is [string, RegionSide][] => Array.isArray(v)
+    && v.every((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string" && SIDES.includes(p[1]));
+  const s = sig as { inside?: unknown; outside?: unknown; sides?: unknown } | null;
+  if (!s || typeof s !== "object" || !list(s.inside) || !list(s.outside) || (s.sides !== undefined && !sides(s.sides))) {
+    throw new Error("a region's signature is { inside: [[…names]], outside: [[…names]], sides?: [[name, left|right|in|out]] } — "
+      + "the closed loops its face lies inside and outside of, and the side of each line or arc across it");
   }
-  return { inside: s.inside.map((l) => [...l]), outside: s.outside.map((l) => [...l]) };
+  return { inside: s.inside.map((l) => [...l]), outside: s.outside.map((l) => [...l]), ...(s.sides?.length ? { sides: s.sides.map(([a, b]) => [a, b] as [string, RegionSide]) } : {}) };
 }
 
 /**
@@ -4377,9 +4385,10 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   // (`loopSignature`) — whose cells are every cell inside it.
   let cell: Loop | null = null;
   let face: Signature;
+  const n = planeAxes(model, profile.frame)!.n; // planSweep refused a collapsed frame already
   try {
     cell = cellOf(model, profile);
-    face = faceSignature(model, closedLoopsOf(model), cell);
+    face = faceSignature(model, closedLoopsOf(model), cell, n);
   } catch (e) {
     const own = profile.at ? null : namedLoop(model, names(loops[0]));
     if (!own) throw e;
@@ -4389,6 +4398,7 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   const sig: Signature = {
     inside: face.inside.filter((l) => !stepped.has(keyOf(l))),
     outside: face.outside.filter((l) => !stepped.has(keyOf(l))),
+    ...(face.sides ? { sides: face.sides } : {}),
   };
   if (!sig.inside.length) {
     throw new Error(`the face ${loopLabel(loops[0])} is inside no closed loop of the drawing — a region is inside the loops it is pressed in, `
@@ -4397,8 +4407,8 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   if (cell) {
     const all = cellsOf(model);
     const index = cellIndex(all, cell);
-    const others = index < 0 ? [] : alike(model, all, closedLoopsOf(model), index, sig);
-    if (others.length) throw new Error(alikeRefusal(all, index, others));
+    const others = index < 0 ? [] : alike(model, all, closedLoopsOf(model), index, sig, n);
+    if (others.length) throw new Error(alikeRefusal(model, all, index, others));
   }
   // Where the face was pressed, kept in the region's plane for the record (docs/plans/pull-and-press.md).
   const pressed = profile.at ? pressedIn(model, profile.frame, profile.at) ?? undefined : undefined;

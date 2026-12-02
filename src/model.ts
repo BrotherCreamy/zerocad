@@ -1291,7 +1291,22 @@ export interface RegionStep {
    */
   inside?: string[][];
   outside?: string[][];
+  /**
+   * The side of each open curve that cut the face it was pressed in — a
+   * line drawn across a plate with a free end splits the face without
+   * closing a loop, and a straight line has a side: `left` or `right` of
+   * the line's own direction (start to end), seen down the region's
+   * plane's normal; an arc's `in` or `out` of its whole circle. So the
+   * halves of a split face are two regions, and follow the line as it moves
+   * (docs/plans/cut-keeps-no-points.md). A curve with no side — a spline, or
+   * any curve that is neither a line nor a circle's arc — is never listed,
+   * and a press two such cells share is refused.
+   */
+  sides?: [string, RegionSide][];
 }
+
+/** Which side of an open curve a region lies: a line's left or right, an arc's whole circle's in or out. */
+export type RegionSide = "left" | "right" | "in" | "out";
 
 export interface RegionEntry {
   name: string;

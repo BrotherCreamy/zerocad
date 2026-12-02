@@ -20,7 +20,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model } from "../src/model.ts";
 import { coincident, dist, fix, onPlane } from "../src/relations/basic.ts";
-import { parallel, perpendicular, pointOnLine } from "../src/relations/geometry.ts";
+import { parallel, perpendicular } from "../src/relations/geometry.ts";
 import { revolution } from "../src/relations/revolution.ts";
 import { checkRevolve, del, extrude, fillet, hole as holeOp, revolve, revolveProfile, set, standsFor } from "../src/operations.ts";
 import { open, save } from "../src/persist.ts";
@@ -503,14 +503,11 @@ test("refusals name the geometry and leave no trace: an axis leaning out of the 
   assert.throws(() => revolveProfile(n, { frame: u.name, loops: [block] }, middle),
     new RegExp(`the profile l1,l2,l3,l4 crosses the axis ${middle} — turned about it, it would pass through itself`));
   assert.equal(n.features.size, 0);
-  assert.throws(() => revolve(n, block[1], middle), /cannot be told from .* A line with a free end closes no loop/);
-  for (const [w, edge] of [[u.at(20, 0), block[0]], [u.at(20, 20), block[2]]] as const) {
-    const p = n.addPoint(w).name;
-    pointOnLine(n, p, edge);
-    pointOnLine(n, p, middle);
-  }
-  assert.equal(n.solve().solved, true);
+  // The right half, by its right side: the region is inside the block and
+  // right of the line (bug 88: a straight line has a side), nothing made at
+  // the crossings, and it turns about the line that cut it.
   assert.equal(revolve(n, block[1], middle), "e1");
+  assert.deepEqual(n.regionEntry(n.featureOf("e1").region!).steps[0].sides, [[middle, "right"]]);
 });
 
 test("which loop is exactly extrude's question, asked in revolve's words — and after a revolve the profile is still in one loop", async () => {

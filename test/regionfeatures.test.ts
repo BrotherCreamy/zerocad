@@ -26,10 +26,12 @@ import { Model, memberName, type Portion, type ProfileMember } from "../src/mode
 import { fix, onPlane } from "../src/relations/basic.ts";
 import { onCircle, pointOnLine } from "../src/relations/geometry.ts";
 import { axisReader, turnPoint } from "../src/relations/revolution.ts";
-import { del, extrude, extrudeProfile, profileOf, revolve, set } from "../src/operations.ts";
+import { del, extrude, extrudeProfile, profileOf, region, regionText, regionValue, revolve, set } from "../src/operations.ts";
+import { addSpline } from "../src/relations/spline.ts";
 import { VERSION, open, save } from "../src/persist.ts";
 import { findLoops, describeLoop } from "../src/loops.ts";
 import { featureFaces } from "../src/faces.ts";
+import { kernelSweep } from "../src/solids.ts";
 import { neocadScope } from "../src/replenv.ts";
 import { describePick } from "../src/picking.ts";
 import { tiltedFrame, type TiltedFrame } from "./frames.ts";
@@ -52,8 +54,9 @@ const local = (t: TiltedFrame, p: number[]) => [t.ux, t.uy, t.uz].map((ax) => do
  * edge where they cross — the Ts: two regions, 15 × 30 and 25 × 30, each
  * bounded by parts of the bottom and top edges and of the line, each a loop
  * of real points. (Before bug 88 the line alone split the plate and the
- * extrude made a point at each crossing; a cut keeps no points now, and a
- * line with a free end closes no loop, so the Ts are the person's.) Every
+ * extrude made a point at each crossing; a cut keeps no points now, so the
+ * Ts are the person's — and left free, the line splits the plate by side
+ * instead, the test further down.) Every
  * point is fixed — extrude's lesson: on a sketch nothing defines, a `set` is
  * free to move the base as well as the lid, and "moved exactly the lid" would
  * test nothing. The line's two fixes are returned, for the test that moves it.
@@ -339,8 +342,9 @@ test("a band across a circle, its lines' ends held on the rim, runs along two ar
   const m = new Model(3);
   const t = tiltedFrame(m);
   const c = ring(m, t, 20, 15, 10);
-  // Each line's ends on the rim (bug 88: a line with a free end closes no
-  // loop, and the band between two such would be no region of its own).
+  // Each line's ends on the rim (bug 88: a cut keeps no points, so the
+  // crossings are the person's; left free, the band would be the region
+  // between the two lines' sides instead).
   const across = [10, 20].map((v) => {
     const dx = Math.sqrt(100 - (v - 15) ** 2);
     const ends = [t.at(20 - dx, v), t.at(20 + dx, v)].map((w) => m.addPoint(w).name);
@@ -391,43 +395,89 @@ test("a region cut by Ts is extruded between the held points it already had — 
 
 // The owner's words the rule is built on: *"The whole point of this exercise is
 // a no assumptions CAD system. No assumptions about user intent."* A line drawn
-// across a face with a free end closes no loop, so the two cells it splits the
-// face into are inside and outside the same loops; which one a press means is
-// nobody's to guess, and the press says so. A point held on both edges where
-// they cross — pt(on(_, l1), on(_, l5)) — is a T, the person's, and closes
-// the loop; the extrude names it and makes nothing.
-test("a free line across a plate: a press on either half is refused in words; a point held on both edges where they cross closes the half, and the extrude names it and makes nothing", async () => {
+// across a face with a free end closes no loop, but a straight line has a
+// side: the region is "inside the plate, left of the line", read where it
+// was pressed, so the halves are two regions with no point made and nothing
+// held — and they follow the line. A spline has no side, and a press on a
+// cell a spline cuts out is refused in words.
+test("a free line across a plate: each half is a region by the side of the line it is on — nothing made, the line free to move, the half following it, the whole face once the line has left it", async () => {
   await loadKernel();
   const m = new Model(3);
   const t = tiltedFrame(m);
   const corners: [number, number][] = [[0, 0], [40, 0], [40, 30], [0, 30]];
-  const { lines } = polygon(m, t, corners);
+  const { points, lines } = polygon(m, t, corners);
+  points.forEach((p, i) => fix(m, p, [...corners[i], 0], t.name));
   const ends = [t.at(15, -10), t.at(15, 40)].map((w) => m.addPoint(w).name);
   for (const p of ends) onPlane(m, p, t.name);
+  let holds = [fix(m, ends[0], [15, -10, 0], t.name), fix(m, ends[1], [15, 40, 0], t.name)];
   const across = m.addLine(ends[0], ends[1]).name;
   m.solve();
+  const before = { entities: m.entities.size, relations: m.relations.size };
+  const f = m.featureOf(extrude(m, lines[3], 10), "extrude");
+  // The line runs up (+v); the left half, seen down the frame's +z, is the one with the left side l4 in it.
+  const step = m.regionEntry(f.region!).steps[0];
+  assert.deepEqual(step.sides, [[across, "left"]]);
+  assert.deepEqual(step.inside, [[...lines].sort()]);
+  assert.deepEqual(materialised(m, f.name), [], "nothing made at the crossings");
+  assert.equal(m.entities.size - before.entities, 2 + 1 + 2, "the two real corners' twins, the left side's twin line, two walls there — nothing at the crossings, and no twin of a portion that runs to one");
+  assert.deepEqual(f.twins, [[null, null, null, f.twins[0][3]]], "only the whole side has a twin member");
+  // The depth and its perpendicular, and no hold on the line. No flat either:
+  // the profile's flat holds the outline's own points, and this half has two
+  // (the left side's), fewer than a plane needs — as the lens has none.
+  assert.equal(m.relations.size - before.relations, 2, "the depth and its perpendicular: no hold on the line");
+  assert.deepEqual(f.loops, [[{ name: lines[0], from: points[0], to: null }, { name: across, from: null, to: null }, { name: lines[2], from: null, to: points[3] }, lines[3]]]);
+  assert.equal(regionText(m, f.region!), `${f.region} = ${lines[0]}–${lines[3]}, left of ${across}`);
+  const corners3 = (kind: "base" | "lid") => featureFaces(m, f, 4).find((x) => x.kind === kind)!.outlines[0]
+    .map((p) => local(t, p).map((c) => Math.round(c * 1e6) / 1e6 + 0).join(",")).sort();
+  assert.deepEqual(corners3("base"), ["0,0,0", "0,30,0", "15,0,0", "15,30,0"]);
+  // The line moved to u = 25: the half follows it, with nothing re-pointed.
+  const moveTo = (u: number) => {
+    del(m, ...holds);
+    holds = [fix(m, ends[0], [u, -10, 0], t.name), fix(m, ends[1], [u, 40, 0], t.name)];
+    assert.equal(m.solve().solved, true);
+  };
+  moveTo(25);
+  assert.deepEqual(corners3("base"), ["0,0,0", "0,30,0", "25,0,0", "25,30,0"]);
+  assert.deepEqual(corners3("lid"), ["0,0,10", "0,30,10", "25,0,10", "25,30,10"]);
+  // Clear of the plate: the half is the whole face, as the lens is the disc once the circle is on the face.
+  moveTo(50);
+  assert.deepEqual(corners3("base"), ["0,0,0", "0,30,0", "40,0,0", "40,30,0"]);
+  assert.deepEqual([...regionValue(m, f.region!).cells].length, 1);
+  // Past the other side: the region is empty, and says so.
+  moveTo(-5);
+  assert.deepEqual(featureFaces(m, f, 4), [], "nothing drawn: the feature cuts nothing");
+  assert.throws(() => kernelSweep(m, f), /it cuts nothing: .*empty as the drawing stands/);
+  assert.match(regionText(m, f.region!), /empty as the drawing stands$/);
+  moveTo(15);
+  assert.deepEqual(corners3("base"), ["0,0,0", "0,30,0", "15,0,0", "15,30,0"]);
+  // The file carries the side and reopens to it.
+  const once = save(m);
+  assert.ok(once.includes(`"${across}", "left"`) || once.includes(`"${across}",\n`), "the side in the file");
+  const back = open(once);
+  assert.deepEqual(back.regionEntry(f.region!).steps[0].sides, [[across, "left"]]);
+  assert.equal(save(back), once);
+  // The other half, by its right side: right of the line.
+  const g = m.featureOf(extrude(m, lines[1], 5), "extrude");
+  assert.deepEqual(m.regionEntry(g.region!).steps[0].sides, [[across, "right"]]);
+  assert.deepEqual(materialised(m, g.name), []);
+});
+
+test("a spline across a plate has no side: a press on either piece is refused in words, and nothing changes", async () => {
+  await loadKernel();
+  const m = new Model(3);
+  const t = tiltedFrame(m);
+  const { lines } = polygon(m, t, [[0, 0], [40, 0], [40, 30], [0, 30]]);
+  const pts = [[15, -10], [12, 5], [18, 20], [15, 40]].map(([u, v]) => { const p = m.addPoint(t.at(u, v)).name; onPlane(m, p, t.name); return p; });
+  const s = addSpline(m, pts);
+  m.solve();
   const [entities, relations, journal] = [m.entities.size, m.relations.size, m.journal.length];
-  assert.throws(() => extrude(m, lines[3], 10), /cannot be told from .* A line with a free end closes no loop: hold its ends on the edges it crosses/);
+  // (The sweep's own walk refuses a part of a spline first; the region by name meets the rule itself.)
+  assert.throws(() => region(m, lines[3]), new RegExp(`cannot be told from .* ${s} cuts the face without closing a loop, and a spline has no side`));
+  assert.equal(m.regions.size, 0);
   assert.equal(m.entities.size, entities);
   assert.equal(m.relations.size, relations);
   assert.equal(m.journal.length, journal);
   assert.equal(m.features.size, 0);
-  // The Ts, by hand: now each half is a loop of real points.
-  const ts = [t.at(15, 0), t.at(15, 30)].map((w, i) => {
-    const x = m.addPoint(w).name;
-    pointOnLine(m, x, lines[i === 0 ? 0 : 2]);
-    pointOnLine(m, x, across);
-    return x;
-  });
-  m.solve();
-  const f = m.featureOf(extrude(m, lines[3], 10), "extrude");
-  assert.deepEqual(materialised(m, f.name), [], "nothing made at the Ts");
-  for (const x of ts) assert.ok(f.names.includes(x) && !f.owns.includes(x), `${x} is named, not owned`);
-  del(m, f.name);
-  for (const x of ts) {
-    assert.ok(m.entities.has(x), `${x} stays`);
-    assert.equal(m.relationsNaming(x).filter((r) => r.op === "pointOnLine").length, 2, "with its two holds");
-  }
 });
 
 test("the caps and walls are drawn between the points as they are now: drag the line across, and the cap follows its Ts along the edges", async () => {

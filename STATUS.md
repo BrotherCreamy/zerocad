@@ -19,8 +19,10 @@ etc).
   as the loop its entities form on their own (`namedLoop`). The owner's lens
   is `rg2 = l5–l8 ∩ c1`: wholly on the face it is a round hole, halfway off
   the notch, clear of the plate empty and the cut's row says *cuts nothing*.
-  A press the drawing cannot tell from another cell (the halves of a face a
-  free-ended line splits) is refused in words. An older file's crossing
+  A curve that cuts a face without closing a loop is in the signature by
+  side (left/right of a line, in/out of an arc's circle), so the halves of a
+  split face are regions that follow the line; a spline has no side, and a
+  press on a piece it makes is refused in words. An older file's crossing
   points are made once under their names and taken away again, and whatever
   named them is left out and said. The walkthrough's lens step is the
   owner's scenario by stations (docs/images/600–609). Details in *Features
@@ -2612,9 +2614,9 @@ replacing) the system Node other projects on this machine may depend on.
   `c1[×→×]`). *Known and deliberate:* a portion bounded by crossings has no
   twin to put a relation on; the two steps' walls along a shared line
   overlap, which loops.ts reads as no region, so the riser between the steps
-  is drawn but is no loop to sketch on; a free-ended line across a face
-  closes no loop, so the halves it makes are no regions until its ends are
-  held (TODO.md, decisions needed). *Spec:*
+  is drawn but is no loop to sketch on; a free-ended spline across a face
+  has no side, so the pieces it makes are no regions until its ends are held
+  (TODO.md, decisions needed). *Spec:*
   [`docs/plans/regions-split.md`](docs/plans/regions-split.md), then
   [`docs/plans/cut-keeps-no-points.md`](docs/plans/cut-keeps-no-points.md).
   `rebuildFeature`, `refoundProfile`, `regen` (new) and the end of `fillet`;

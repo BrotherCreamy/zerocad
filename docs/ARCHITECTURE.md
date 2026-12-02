@@ -176,11 +176,15 @@ rounded). So the owner's lens is *inside the circle and inside the lid's
 outline*: move the circle wholly onto the face and that set is the whole
 disc, a round hole; halfway off and it is the lens; clear off the plate and
 it is empty, the cut cuts nothing and the organiser's row says so. No
-tie-break, no area, no count. A press the drawing cannot tell from another
-cell — the two halves of a face a free-ended line splits are inside and
-outside the same loops — is refused in words: hold the line's ends on the
-edges, and each side is a loop of its own. The one operation that re-points
-an edge, `trim`, tells the regions on it which loop that edge is in now.
+tie-break, no area, no count. A curve that cuts the face without closing a
+loop — a line drawn across it with a free end, an arc — is in the signature
+by *side*: left or right of the line's own direction seen down the plane's
+normal, in or out of the arc's whole circle (`RegionStep.sides`). So the two
+halves of a split face are two regions, and each follows the line as it is
+dragged, the whole face once the line has left it, empty past the far edge.
+A spline has no side, and a press on a piece it makes is refused in words,
+with that reason. The one operation that re-points an edge, `trim`, tells
+the regions on it which loop that edge is in now.
 
 `faceplane.ts` sits beside `loops.ts`: given a loop and the line of sight, the
 three of its points a plane to draw on it is made of — pure, and read by the

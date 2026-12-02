@@ -104,11 +104,11 @@ test("on a tilted sketch: a rectangle from the tool, a line across it from the l
   await app.page.waitForTimeout(150);
   const drawn = await app.model();
   assert.equal(drawn.lines.length, 5, "four sides and the line across");
-  // A line with a free end closes no loop, and a cut keeps no points of its
-  // own (docs/plans/cut-keeps-no-points.md): the halves it makes are inside
-  // and outside the same closed loops until a point is held where it crosses
-  // each edge — the point tool at the crossing, whose snap holds the point on
-  // both lines (the line tool does the same when a click lands on an edge).
+  // A cut keeps no points of its own (docs/plans/cut-keeps-no-points.md), so
+  // the Ts this test reads are a person's: the point tool at the crossing,
+  // whose snap holds the point on both lines (the line tool does the same
+  // when a click lands on an edge). Left free, the line would split the face
+  // by side instead — hidden.e2e's stepped block from one sketch.
   const across = drawn.lines[4].name;
   const [bottom, top] = [drawn.lines[0].name, drawn.lines[2].name];
   const pointsBefore = Object.keys(drawn.points).length;

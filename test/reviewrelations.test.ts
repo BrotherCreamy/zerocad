@@ -403,7 +403,8 @@ function block() {
  * edges (bug 88): a trim of the bottom edge back to it then leaves the left
  * half closed as a loop of real points, which is what the solid's region can
  * be read on. With free ends the half is bounded by a crossing, and a cut
- * keeps no points, so no loop closes round it.
+ * keeps no points, so no loop closes round it; the trim's regions would wait
+ * for the far edge to be trimmed too (TODO.md, decisions needed).
  */
 function acrossBlock(m: Model, s: Record<string, (...a: unknown[]) => unknown>, ls: string[]): string {
   const [a, b] = [s.pt(30, 0, 0) as string, s.pt(30, 40, 0) as string];

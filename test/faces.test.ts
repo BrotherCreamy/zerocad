@@ -254,8 +254,8 @@ test("loopOutlines walks a loop closed whatever direction its members run", asyn
  * A 40 × 30 rectangle with a line across it at x = 15 past both long edges,
  * and a point held on the line and on each edge where they cross — the Ts
  * that make each half a loop of real points (bug 88: a cut keeps no points,
- * and a line with a free end closes none, so the halves would be one
- * signature between them and a press on either refused).
+ * so the Ts are the person's; without them each half is a region by its
+ * side of the line, which these tests of the split-face tools do not need).
  */
 function split(): { m: Model; lines: string[]; across: string; ts: string[] } {
   const m = new Model(3);

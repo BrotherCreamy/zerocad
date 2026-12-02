@@ -299,9 +299,10 @@ test("a corner a version-10 lid frame stands on leaves the profile: its twin sta
   // A line across at u = 15, edge to edge, its ends held on them, and the
   // right half taken out of the region: the left half is the profile now, and
   // (40, 0) is not in it. (Before bug 88 a line with free ends drawn across
-  // did this by itself; a region is inside the drawing's closed loops now,
-  // and a line across one splits it into two it still covers until a step
-  // says which — the stepped block's "a region split extrudes as itself".)
+  // did this by itself by materialising the crossings; a region is a
+  // signature now, and a line across one it is inside of splits it into two
+  // it still covers until a step says which — the stepped block's "a region
+  // split extrudes as itself".)
   const ends = [t.at(15, 0), t.at(15, 30)].map((w) => m.addPoint(w).name);
   ends.forEach((p, i) => { pointOnLine(m, p, lines[i === 0 ? 0 : 2]); fix(m, p, [15, i === 0 ? 0 : 30, 0], t.name); });
   m.addLine(ends[0], ends[1]);

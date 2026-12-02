@@ -189,10 +189,9 @@ test("a face added beside a region merges with it: two halves of a split rectang
   axisFrame(m);
   const ps = [[0, 0, 0], [40, 0, 0], [40, 30, 0], [0, 30, 0]].map((c) => m.addPoint(c).name);
   const lines = ps.map((p, i) => m.addLine(p, ps[(i + 1) % 4]).name);
-  // A line from edge to edge, its ends held on them (bug 88): a region is
-  // inside the drawing's closed loops, and a line with a free end closes none —
-  // the two halves it split would have one signature between them, and the
-  // press would be refused in those words.
+  // A line from edge to edge, its ends held on them (bug 88): a cut keeps no
+  // points, so the Ts are the person's. (Left free, the line closes no loop
+  // and each half is a region by its side of the line instead.)
   const [top, bottom] = [m.addPoint([15, 0, 0]).name, m.addPoint([15, 30, 0]).name];
   pointOnLine(m, top, lines[0]);
   pointOnLine(m, bottom, lines[2]);

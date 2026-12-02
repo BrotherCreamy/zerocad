@@ -57,18 +57,24 @@ system. No assumptions about user intent."* docs/plans/cut-keeps-no-points.md.
   and it is empty — the organiser's row says *cuts nothing*, the regions
   list `rg2 l5–l8 ∩ c1 — empty as the drawing stands`, and the body is the
   plain plate.
-- **A press the drawing cannot tell apart is refused, in words.** A line
+- **A curve that closes no loop is in the signature by side.** A line
   drawn across a face with a *free* end closes no loop, so the two halves
-  it makes are inside and outside the same closed loops, and nothing says
-  which one a press meant: *the face l1–l4 cannot be told from l1–l5 … hold
-  its ends on the edges it crosses (a line drawn from edge to edge is), and
-  each side is a loop of its own.* The line tool holds an end that lands on
-  an edge, so a line drawn edge to edge makes the Ts by itself; the stepped
-  block of the register is drawn so, its Ts the person's points. **`trim`**,
-  the one operation that re-points an edge, tells the regions on it which
-  loop that edge is in now (`reclosedInRegions`); a trim by a cutter whose
-  far end is free leaves the solid's region open until the far edge is
-  trimmed too. Both filed as decisions the owner can veto (TODO.md).
+  it makes are inside and outside the same closed loops; the line itself
+  tells them apart. The signature records, for each such line, which side
+  of its infinite carrier the press was on (`left`/`right` of its
+  start-to-end direction, seen down the plane's normal) and for each such
+  arc whether the press was `in` or `out` of its whole circle
+  (`RegionStep.sides`). Read with the line where it is now: the half follows
+  the line as it is dragged, is the whole face once the line has left it,
+  and is empty past the far edge — and the regions list says *rg1 = l1–l4,
+  left of l5*. The stepped block from one sketch extrudes each half as the
+  register has it, nothing held on the person's behalf. A **spline** or
+  ellipse has no side: a press on a piece one makes is refused in words
+  (*sp1 cuts the face without closing a loop, and a spline has no side*).
+  **`trim`**, the one operation that re-points an edge, tells the regions
+  on it which loop that edge is in now (`reclosedInRegions`); a trim by a
+  cutter whose far end is free leaves the solid's region open until the far
+  edge is trimmed too — filed as a decision the owner can veto (TODO.md).
 - **Format 26.** A `region` entry carries its signature as a fifth argument;
   an `extrude`/`revolve` entry writes a crossing as `null`. A file of 25 or
   below opens as it was: its features are expanded once the way their build
@@ -112,8 +118,11 @@ system. No assumptions about user intent."* docs/plans/cut-keeps-no-points.md.
   tests that reshaped a profile by a free line (lidframe); the owner's lens
   dragged (keptsizes); the split-face tool tests (faces), the quiet and the
   revolve refusal fixtures, and the browser's regions and flat-profile files
-  — all hold their crossing line's ends on the edges now, the Ts being the
-  person's points, or expect no point made and `null` in the record. The
+  — most hold their crossing line's ends on the edges now, the Ts being the
+  person's points (a drawing the rule reads either way), or expect no point
+  made and `null` in the record; the free line across a plate, each half a
+  region by its side, is regionfeatures' own test and the register's stepped
+  block from one sketch in the browser (hidden). The
   journal shapes carry the signature; the format is 26; an old file's region
   with a cut on it opens to the cut's face (the lens), where bug 87's build
   took the lid round it and was right only because the feature carried its

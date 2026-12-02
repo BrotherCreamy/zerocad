@@ -132,17 +132,29 @@ saved drawing has not got the face yet (the owner's file, saved before bug
 84's fix, has its circle 0.35 off the plate until the first solve), at the
 first read that finds it.
 
-**A press the drawing cannot tell apart is refused.** The spec's stepped
-block has "the T's point being a person's point"; a line drawn across a
-face with a *free* end closes no loop, so the two halves it makes are one
-signature between them, and a press on either is refused in words rather
-than made of the cell under the click. The line tool holds an end that
-lands on an edge, so a line drawn edge to edge makes the Ts by itself.
-Every fixture that drew a free line and expected a half holds the ends
-now. Filed as a decision the owner can veto, with the trim's consequence
-(a trim by a free-ended cutter leaves the solid's region open until the
-far edge is trimmed too; `trim` tells its regions which loop their edge is
-in now).
+**A curve that closes no loop is in the signature by side.** A line drawn
+across a face with a *free* end closes no loop, so the two halves it makes
+are inside and outside the same closed loops; what tells them apart is the
+line itself, which has a direction. The signature records, for each such
+line, whether the press was `left` or `right` of the line's infinite
+carrier (its start-to-end direction, seen down the region's plane's normal),
+and for each such arc whether the press was `in` or `out` of its whole
+circle (`RegionStep.sides`, model.ts; `sideOf` in regions.ts, the majority
+of the cell's boundary samples off the carrier). Read later with the line
+where it now is: drag the line across and the half follows it; drag it off
+the face and the half is the whole face; past the far edge the region is
+empty and the row says *cuts nothing* — the lens's behaviour for a straight
+cutter. Nothing is held on the person's behalf, and the stepped block from
+one sketch (a free line across, each half extruded) is built as the
+register has it, with the Ts still a person's to add. A spline or an
+ellipse has no side: a press on a piece one makes is refused in words,
+naming the curve and the reason (*sp1 cuts the face without closing a loop,
+and a spline has no side*). The first build refused every free-ended cutter
+this way; that was a regression against the register, and the side rule
+replaced it before the PR. The trim's consequence stands as a decision (a
+trim by a free-ended cutter leaves the solid's region open until the far
+edge is trimmed too; `trim` tells its regions which loop their edge is in
+now).
 
 **The acceptance, measured.** The walkthrough's lens step is the five
 stations, by finger (iPhone 13) and by mouse, each read once the kernel

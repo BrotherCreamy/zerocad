@@ -2458,11 +2458,13 @@ are flagged as such.
     lens is "inside the circle and inside the lid's outline": wholly on the
     face it is the disc, halfway off the lens, clear of the plate empty and
     the cut *cuts nothing*, in those words. **A line with a free end closes no
-    loop**, so the two halves it splits a face into are one signature between
-    them and a press on either is refused, in words, until its ends are held
-    on the edges (a line drawn edge to edge is) — the T's point being the
-    person's. "Joined means held" is kept by the finder now and bent by
-    nothing. See [`docs/plans/regions-split.md`](docs/plans/regions-split.md)
+    loop**, so the two halves it splits a face into are inside and outside the
+    same loops; the signature tells them apart by *side* — left or right of
+    the line's own direction seen down the plane's normal, in or out of an
+    arc's whole circle — so each half is a region that follows the line, and
+    the T's point stays the person's to add. A spline has no side, and a press
+    on a piece it makes is refused in words. "Joined means held" is kept by
+    the finder now and bent by nothing. See [`docs/plans/regions-split.md`](docs/plans/regions-split.md)
     for the cutting.
   - ~~**A component whose joined edges cross reports no loops.**~~ *Retired
     with the above (2026-10-21).* Cut at every crossing, no two pieces cross,
@@ -6358,8 +6360,11 @@ extended the way `defineTool` extends the tool registry would close it.
       the points the cut had made at its crossings, held `on` both curves,
       pinned the circle to the edge. A feature over a crossing makes nothing
       there now; a region is a signature — inside these closed loops, outside
-      those — read where it was pressed and found again from where the curves
-      are. Format 26. The walkthrough's lens step is the owner's scenario by
+      those, and on this side of each open curve that cut the face — read
+      where it was pressed and found again from where the curves are, so a
+      free line across a plate splits it into two regions that follow the
+      line (the register's stepped block), and only a curve with no side, a
+      spline, refuses a press. Format 26. The walkthrough's lens step is the owner's scenario by
       stations, by finger and by mouse: a round hole, the notch, nothing cut,
       the notch (docs/images/600–609). Open: the two decisions above.
 - [x] **Solids on SMLib** (2026-11-04). The owner: *"I find it impossible to
