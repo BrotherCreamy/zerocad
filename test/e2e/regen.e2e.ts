@@ -21,6 +21,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openApp, type AppContext, confirmAndRelease } from "./harness.ts";
+import { VERSION } from "../../src/persist.ts";
 
 let app: AppContext;
 before(async () => { app = await openApp(); });
@@ -253,7 +254,7 @@ test("one Ctrl+Z takes the fillet away and brings the four-cornered lid back; Ct
 
 test("save and open: the same file back, byte for byte, the lid still rounded — and regen on it changes nothing", async () => {
   const file = await saved();
-  assert.equal(JSON.parse(file).version, 24);
+  assert.equal(JSON.parse(file).version, VERSION);
   await app.type(`open(${JSON.stringify(file)})`);
   assert.equal(await app.status(), "SOLVED");
   assert.equal(await saved(), file);

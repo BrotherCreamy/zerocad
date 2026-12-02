@@ -41,6 +41,7 @@
 
 import { endRelation, entityKind, isClosedEntity, memberName, type ExtrudeFeature, type FeatureEntry, type Model, type ProfileMember } from "./model.ts";
 import { lidReach } from "./relations/extrusion.ts";
+import { emptyReason, featureOutline } from "./regions.ts";
 import { OFFENDING } from "./kernel/problem.ts";
 import { memberPoints } from "./solids/profile.ts";
 import { portionAngles } from "./arcgeom.ts";
@@ -202,9 +203,18 @@ function piecesOf(model: Model, m: ProfileMember): Piece[] {
   const e = model.entities.get(name);
   if (!e) throw new Error(`its profile member ${name} is gone`);
   const at = (p: string) => lift3(model.coords(p));
+  // A portion's end: a real point where it has one, else the place along the
+  // entity its span says (regions.ts) — a crossing, which is no point.
+  const isPoint = (v: string | null): v is string => v !== null && model.entities.get(v)?.kind === "point";
+  const end = (p: Exclude<ProfileMember, string>, k: 0 | 1): number[] => {
+    const v = k === 0 ? p.from : p.to;
+    if (isPoint(v)) return at(v);
+    if (!p.span) throw new Error(`its profile runs to a crossing on ${name} that the drawing has not got now`);
+    return lift3(pointAlongHere(model, e, p.span[k]));
+  };
   if (e.kind === "line") {
-    const [p, q] = typeof m === "string" ? e.refs : [m.from, m.to];
-    return [{ kind: "line", a: at(p), b: at(q) }];
+    if (typeof m === "string") return [{ kind: "line", a: at(e.refs[0]), b: at(e.refs[1]) }];
+    return [{ kind: "line", a: end(m, 0), b: end(m, 1) }];
   }
   const path = curvePath(model, e);
   if (path) {
@@ -238,9 +248,20 @@ function piecesOf(model: Model, m: ProfileMember): Piece[] {
     return [arc(t0, t0 + f.sweep, at(ends[0]), at(ends[1]))];
   }
   if (e.kind === "ellipse" || e.kind === "earc") throw new Error(`a part of the ellipse ${name} cannot be made — an ellipse bounds a solid only whole`);
-  const [a, b] = [at(m.from), at(m.to)];
+  const [a, b] = [end(m, 0), end(m, 1)];
   const [t0, t1] = portionAngles(f, a, b);
   return t1 - t0 >= TAU - 1e-9 ? halves(t0) : [arc(t0, t1, a, b)];
+}
+
+/** The point a fraction `t` along a line, arc or circle in its own direction — regions.ts's `pointAlong`, for an entity in hand. */
+function pointAlongHere(model: Model, e: { kind: string; name: string }, t: number): number[] {
+  if (e.kind === "line") {
+    const l = model.line(e.name);
+    const [a, b] = [model.coords(l.refs[0]), model.coords(l.refs[1])];
+    return a.map((x, i) => x + t * (b[i] - x));
+  }
+  const f = curveFrame(model, model.entities.get(e.name)!)!;
+  return onArc({ c: f.center, r: f.r, u: f.u, v: f.v, ...(f.rv !== undefined ? { rv: f.rv } : {}) }, t * f.sweep);
 }
 
 /** The point a fraction `s` of the way along a piece, in its own direction. */
@@ -599,8 +620,20 @@ function ownEnds(w: Walk, k: number): [number, number] {
   return w.forward[k] ? [before, after] : [after, before];
 }
 
+/**
+ * The outline a feature is built from (regions.ts, `featureOutline`): its
+ * region's boundary as the drawing stands. Empty — nothing lies in the region
+ * now — says so by name: the feature cuts nothing, and the organiser's row
+ * carries the words.
+ */
+function outlineOf(model: Model, f: FeatureEntry): ProfileMember[][] {
+  const loops = featureOutline(model, f);
+  if (!loops.length) throw new Error(`it cuts nothing: ${emptyReason(f.region ?? "its region")}`);
+  return loops;
+}
+
 function profileWalks(model: Model, f: FeatureEntry): Walk[] {
-  const loops = f.loops.map((loop) => loop.flatMap((m) => piecesOf(model, m)));
+  const loops = outlineOf(model, f).map((loop) => loop.flatMap((m) => piecesOf(model, m)));
   if (loops.length === 0 || loops.some((l) => l.length === 0)) throw new Error("its profile is empty");
   const tol = Math.max(1e-6, tolerance(loops.flat().flatMap((p) => [p.a, p.b])) * 1e3);
   return loops.map((pieces, i) => walk(pieces, tol, i === 0 ? "its outline" : `its loop ${i + 1}`));
@@ -1006,12 +1039,12 @@ const THROUGH_LEAST = 1;
  * not a line or an arc, or whose shifted line misses the neighbour's circle,
  * is left as drawn.
  */
-function wallMargin(model: Model, f: ExtrudeFeature, profile: KernelProfile): KernelProfile {
+function wallMargin(model: Model, f: ExtrudeFeature, profile: KernelProfile, outline: readonly (readonly ProfileMember[])[]): KernelProfile {
   const edges = bodyEdges(model, f.into!, f);
   if (!edges.size) return profile;
   const loops = profile.loops.map((loop, k) => {
     const out: Member[] = loop.map((m) => ({ ...m }));
-    const drawn = f.loops[k] ?? [];
+    const drawn = outline[k] ?? [];
     // The kernel's members are joined end to end by their endpoints, not
     // listed as a walk — an arc is always counter-clockwise, whichever way the
     // loop runs through it — so the walk is found first: which member follows
@@ -1182,10 +1215,11 @@ function meetShifted(m: Member, which: "start" | "end", p: V2, u: V2): { patch: 
  * (`wallMargin`); every other reader gets the profile as drawn.
  */
 export function kernelSweep(model: Model, f: FeatureEntry, how: { wallMargin?: boolean } = {}): { at: KernelPlacement; profile: KernelProfile; sweep: Sweep } {
-  const { at, profile: drawn, local, n } = kernelProfile(model, featurePlane(model, f), f.loops);
+  const outline = outlineOf(model, f);
+  const { at, profile: drawn, local, n } = kernelProfile(model, featurePlane(model, f), outline);
   if (f.kind === "extrude") {
     const { start, depth } = extrudeSpan(model, f);
-    const profile = how.wallMargin && f.mode === "cut" && f.into ? wallMargin(model, f, drawn) : drawn;
+    const profile = how.wallMargin && f.mode === "cut" && f.into ? wallMargin(model, f, drawn, outline) : drawn;
     // A symmetric extrude is swept from as far below its sketch as its lid is
     // above: the placement moved down, the profile in it the same.
     const origin: typeof at.origin = start === 0 ? at.origin : [0, 1, 2].map((i) => at.origin[i] + start * n[i]) as typeof at.origin;
@@ -1289,7 +1323,12 @@ export function kernelProfile(model: Model, plane: { u: number[]; n: number[] } 
  * revolution), and the kernel's own NURBS is written instead.
  */
 export function roleSurface(model: Model, f: FeatureEntry, role: "base" | "lid" | number): Surface | null {
-  const members = f.loops.flat();
+  let members: ProfileMember[];
+  try {
+    members = outlineOf(model, f).flat();
+  } catch {
+    return null;
+  }
   if (f.kind === "extrude") {
     const plane = featurePlane(model, f);
     let span: { start: number; depth: number };

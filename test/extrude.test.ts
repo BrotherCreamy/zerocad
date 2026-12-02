@@ -71,7 +71,7 @@ test("a rectangle: four twins, four twin edges, four walls, one depth, one featu
   assert.equal(m.relationOf("d1").op, "extrusion");
   assert.deepEqual(f.loops, [lines]);
   assert.equal(f.twins[0].length, 4);
-  assert.deepEqual(kinds(f.twins[0]), ["line", "line", "line", "line"]);
+  assert.deepEqual(kinds(f.twins[0] as string[]), ["line", "line", "line", "line"]);
   assert.equal(f.walls.length, 4);
   assert.deepEqual(kinds(f.walls), ["line", "line", "line", "line"]);
   assert.equal(f.top, undefined, "today's extrude makes no lid frame");
@@ -96,7 +96,7 @@ test("a rectangle: four twins, four twin edges, four walls, one depth, one featu
     assert.equal(bases.get(b), a);
   }
   // A twin edge joins the twins of its base edge's ends, in the same direction.
-  f.twins[0].forEach((tw, i) => {
+  (f.twins[0] as string[]).forEach((tw, i) => {
     const [a, b] = m.line(tw).refs;
     assert.deepEqual([bases.get(a), bases.get(b)], m.line(lines[i]).refs);
   });
@@ -108,7 +108,7 @@ test("a rectangle: four twins, four twin edges, four walls, one depth, one featu
   // On a region made for it on the way (docs/plans/regions-as-operations.md):
   // the face first, then the feature on it.
   assert.deepEqual(m.journal.slice(-2), [
-    { op: "region", args: [lines[0], t.name, lines] },
+    { op: "region", args: [lines[0], t.name, lines, null, { inside: [[...lines].sort()], outside: [] }] },
     { op: "extrude", args: ["rg1", 20, t.name, [lines]] },
   ]);
   assert.equal(f.region, "rg1");
@@ -121,7 +121,7 @@ test("the lid is a loop of its own, parallel to the sketch frame, with the profi
   const { lines } = polygon(m, t, [[0, 0], [W, 0], [W, H], [0, H]]);
   const f = m.featureOf(extrude(m, lines[0], 20), "extrude");
   const all = findLoops(m);
-  const lid = all.find((l) => l.members.every((mm) => f.twins[0].includes(mm.name)));
+  const lid = all.find((l) => l.members.every((mm) => (f.twins[0] as string[]).includes(mm.name)));
   assert.ok(lid, "the top cap is a loop");
   // In no frame's plane now — nothing stands on the lid — but square to the
   // sketch frame's +z, which is the frame an extrude on it is oriented by.
@@ -149,7 +149,7 @@ test("corners joined by coin, as the line tool joins them, get one twin each —
   assert.equal(f.walls.length, 4, "a wall per corner, not per point");
   assert.equal(baseOf(m, f.depth).size, 4);
   // So the lid's corners are shared points and the lid is a loop.
-  assert.ok(findLoops(m).some((l) => l.members.every((mm) => f.twins[0].includes(mm.name))));
+  assert.ok(findLoops(m).some((l) => l.members.every((mm) => (f.twins[0] as string[]).includes(mm.name))));
   assert.equal(m.solve().solved, true);
 });
 
@@ -169,7 +169,7 @@ test("a filleted loop: the arc's twin faces as its base does, the same arc, the 
   // Five corners and the centre; four twin lines, the twin arc, five walls.
   assert.equal(m.entities.size - before, 6 + 4 + 1 + 5);
   assert.equal(f.walls.length, 5);
-  const twinArc = m.arc(f.twins[0][members.indexOf(arc)]);
+  const twinArc = m.arc(f.twins[0][members.indexOf(arc)]!);
   const base = m.arc(arc);
   // A translation turns nothing — so it is the same arc, about the same
   // normal, which the depth holds to its base's (`extrusion`'s .n block).
@@ -206,7 +206,7 @@ test("a circle is a tube: two rims, two centres, no walls — the cylinder is dr
   assert.deepEqual(f.walls, []);
   // One centre twin and the twin circle, and nothing else.
   assert.equal(m.entities.size - before, 1 + 1);
-  const twin = m.circle(f.twins[0][0]);
+  const twin = m.circle(f.twins[0][0]!);
   assert.ok(near(m.normalOf(twin.name), m.normalOf(c), 1e-12), "facing as its base does");
   assert.deepEqual(baseOf(m, f.depth), new Map([[twin.center, m.circle(c).center], [twin.name, c]]),
     "the centre's pair and the radius's, and no frame's");
@@ -239,7 +239,7 @@ test("a loop with a hole extrudes with it: the hole gets twins too, and a hole's
   const f = m.featureOf(e, "extrude");
   assert.deepEqual(f.loops, [lines, [hole_], [island]], "the outline, the hole, and the island inside the hole");
   assert.equal(f.twins.length, 3);
-  assert.equal(m.circle(f.twins[2][0]).center, m.circle(f.twins[1][0]).center, "one shared centre, one shared twin");
+  assert.equal(m.circle(f.twins[2][0]!).center, m.circle(f.twins[1][0]!).center, "one shared centre, one shared twin");
   assert.equal(f.walls.length, 4, "walls at the outline's corners; circles have none");
   assert.match(describePick(m, { name: lines[0], kind: "line", distance: 0 }), /·\s+e1$/);
 
@@ -437,7 +437,7 @@ test("deleting a piece of a feature — a profile edge, a lid edge, a wall, the 
     const now = m.featureOf(f.name, "extrude");
     assert.equal(now.open, true);
     assert.deepEqual(now.loops, [[lines[0], lines[1], lines[3]]]);
-    assert.deepEqual(now.twins, [[f.twins[0][0], f.twins[0][1], f.twins[0][3]]]);
+    assert.deepEqual(now.twins, [[f.twins[0][0]!, f.twins[0][1]!, f.twins[0][3]]]);
     assert.deepEqual(now.walls, f.walls, "every corner still stands, so every wall line does");
     assert.equal(m.regions.size, 1);
     assert.ok(m.relations.has(f.depth) && m.relations.has("e1_perp"));
@@ -446,7 +446,7 @@ test("deleting a piece of a feature — a profile edge, a lid edge, a wall, the 
   // A lid edge: the same, from the other profile — its base edge goes with it.
   {
     const { m, lines, f } = build();
-    assert.deepEqual(new Set(del(m, f.twins[0][2])), new Set([lines[2], f.twins[0][2]]));
+    assert.deepEqual(new Set(del(m, f.twins[0][2]!)), new Set([lines[2], f.twins[0][2]]));
     assert.equal(m.featureOf(f.name, "extrude").open, true);
     assert.deepEqual(m.featureOf(f.name, "extrude").loops, [[lines[0], lines[1], lines[3]]]);
   }
@@ -504,15 +504,15 @@ test("a sketch on the lid stays when the extrude is deleted, and so does a secon
   const f = m.featureOf(extrude(m, lines[0], 20), "extrude");
   // A circle sketched on the cap, on a plane of three lid corners — what
   // "Sketch on this face" makes (sketchface.ts) — its centre held on it.
-  const [a, b, , d] = f.twins[0].map((tw) => m.line(tw).refs[0]);
+  const [a, b, , d] = (f.twins[0] as string[]).map((tw) => m.line(tw).refs[0]);
   const cap = m.addFrame(a, b, d).name;
   const c = m.addPoint(m.coords(a).map((x, i) => x + 10 * t.ux[i] + 10 * t.uy[i])).name;
   onPlane(m, c, cap);
   const ring1 = m.addCircle(c, 3, cap).name;
   // A second extrude, on the lid's own loop — named through the cap's plane,
   // since every lid edge is also the edge of a wall.
-  assert.throws(() => extrude(m, f.twins[0][0], 10), /is in 2 loops/);
-  const g = m.featureOf(extrude(m, f.twins[0][0], 10, cap), "extrude");
+  assert.throws(() => extrude(m, f.twins[0][0]!, 10), /is in 2 loops/);
+  const g = m.featureOf(extrude(m, f.twins[0][0]!, 10, cap), "extrude");
   assert.deepEqual(g.loops[0].slice().sort(), f.twins[0].slice().sort());
 
   const removed = del(m, f.name);
@@ -522,7 +522,7 @@ test("a sketch on the lid stays when the extrude is deleted, and so does a secon
   assert.ok(m.entities.has(ring1), "and the circle on it");
   assert.ok(m.features.has(g.name), "the second extrude's profile was the first's lid: a loop of lines still");
   assert.equal(m.features.size, 1);
-  for (const l of [...lines, ...f.twins[0], ...f.walls, ...g.walls, ...g.twins[0]]) assert.ok(m.entities.has(l), `${l} stays`);
+  for (const l of [...lines, ...(f.twins[0] as string[]), ...f.walls, ...g.walls, ...(g.twins[0] as string[])]) assert.ok(m.entities.has(l), `${l} stays`);
   assert.equal(m.solve().solved, true);
 });
 
@@ -641,12 +641,12 @@ test("save, open, save is byte-identical with an extrude, a set and a deletion i
   set(m, `${f.depth}.value`, 32);
   m.solve();
   // Narrowed to the lid by the sketch frame: the lid is parallel to it, the walls are not.
-  const g = m.featureOf(extrude(m, f.twins[0][0], 8, t.name), "extrude");
+  const g = m.featureOf(extrude(m, f.twins[0][0]!, 8, t.name), "extrude");
   m.solve();
   del(m, g.name);
   m.solve();
   // And a deletion that takes only a record.
-  const h = m.featureOf(extrude(m, f.twins[0][2], 4, t.name), "extrude");
+  const h = m.featureOf(extrude(m, f.twins[0][2]!, 4, t.name), "extrude");
   del(m, h.walls[0]);
   m.solve();
 
@@ -719,7 +719,7 @@ test("the command line: extrude returns the feature, ls() lists it, rels() and t
   assert.match(describePick(m, { name: f.walls[0], kind: "line", distance: 0 }), /·\s+e1$/);
   assert.match((scope.help as () => string)(), /extrude\(region, depth\?, frame\?\)/);
   // No depth: the seed every free entity gets.
-  const g = m.featureOf(ex(f.twins[0][0], undefined, t.name), "extrude");
+  const g = m.featureOf(ex(f.twins[0][0]!, undefined, t.name), "extrude");
   assert.equal(m.relationOf(g.depth).args[1], DEFAULT_DEPTH);
   assert.equal(DEFAULT_DEPTH, Model.DEFAULT_RADIUS);
 });

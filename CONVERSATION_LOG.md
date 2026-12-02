@@ -10,6 +10,91 @@ For the itemized technical state see `STATUS.md`, for what's next see
 `CHANGELOG.md`, and for the project pitch see `README.md`.
 
 
+## 2026-12-01 — a cut keeps no points of its own: the rule the owner's two screenshots took out
+
+docs/plans/cut-keeps-no-points.md built on `claude/cut-keeps-no-points`
+(bug 88). The reasoning that is not in the diff:
+
+**The spec's one sentence had to be made exact, and three readings of
+"inside these loops" were tried.** A region is a *signature*: of the
+drawing's closed loops in its plane, which it is inside and which outside.
+The first reading took "closed loops" as the cells of the arrangement cut at
+Ts and joins but not at crossings (`findLoops(model, { crossings: false })`),
+and matched a named loop by its key among those cells. That dies the moment
+a line is drawn edge to edge across the plate: the plate's four sides are no
+longer a cell, and the plate's region said its loop was gone. The second
+reading, kept, finds a named loop as **the loop its entities form on their
+own** — the drawing read as if it had those entities and no others
+(`findLoops`'s `only`, `namedLoop`) — which is what "the loop l1,l2,l3,l4"
+means whatever is drawn across it later, with the old superset rule as the
+fallback for a corner since rounded. The third question was which loops to
+*record*. Every loop the cell is inside of makes the region hang on a border
+someone drew round the whole sheet; every loop it is outside of makes a
+journal entry list the far side of the drawing. Kept: the innermost
+containing loops, and of the outside ones those sharing an entity with the
+cell. "Innermost" needed care: the lens is inside the circle *and* the
+plate's outline, and neither is inside the other, which a single sample
+point could not tell — two loops that cross are told apart from one wholly
+inside the other by the cells of the drawing, since a cell running along
+both is where they cross.
+
+**A free-ended line across a face splits it by side, not by guess.** The
+first build of the rule refused a press on either half: the two are inside
+and outside the same closed loops, and the signature as first written could
+not say "this half". That was a regression against the register's stepped
+block from one sketch (a free line across a face, each half extruded), and
+the coordinator pointed out it was not required by the rule — the drawing
+*does* say which half: the line has a direction, and a point is on its left
+or its right. So the signature records, for each line that cuts the face
+without closing a loop, which side of its infinite carrier the press was
+on (seen down the plane's normal), and for each arc whether the press was
+in or out of its whole circle. Read later with the line where it is now,
+the half follows the line as it is dragged, is the whole face once the line
+has left it, and is empty past the far edge — the lens's behaviour for a
+straight cutter, with nothing held on the person's behalf. A spline or
+ellipse has no side, and a press on a piece one makes is refused in words,
+with that reason. A trim's consequence is filed as a decision: a trim by a
+free-ended cutter leaves the solid's region open until the far edge is
+trimmed too, and the trim is the one operation that tells its regions which
+loop their edge is in now.
+
+**Old files: every old expansion made points, and the entry must stop
+saying so.** The first cut gave only format 25's expansion the job of making
+the crossings' points under the file's names and taking them away again; 9
+and 10 made them too, so all of them do it now, and 9 and 10 keep their
+numbers because a regeneration still builds their frames their way. An 11
+with nothing left to take away is written as today's, or every re-saved old
+file would carry an expansion that means nothing. The signature of an old
+file's region is read off the saved drawing, and the owner's own file showed
+that is not always possible at open: saved before bug 84's fix, its circle
+sits 0.35 off the plate until the first solve, so the lens is not there to
+read; the signature is read at the first read that finds the face, and the
+entry rewritten then.
+
+**The walkthrough's nudge had to become stations in the plane.** The old
+24-pixel screen nudge pulls the centre a hair off the lid, and the free box
+— linked to the circle by nothing but the plane — tilts 0.2 at a corner to
+let the hand have its way; before, the crossings' points did that job and
+the box bent. The spec's "box unmoved to 1e-6" is met for the box's shape
+only with its corners fixed (the unit test); the walkthrough's free box,
+its size held by nothing either, drifts up to 1.2e-3 on a side by finger
+and 1.5e-3 at a corner over the longest station, and the reason
+is a relation, not the drag plane: the through-all end holds a base corner
+on the cut's far cap, and the cap's lag within a frame tugs the box along
+its normal by a hair. The walkthrough holds the shape and the place to
+1e-2, and says why. A drag's frames also showed something the settled drawing never
+does: for a frame the circle lags its plane and is off the lid's sheet, so
+the cut "cuts nothing" for that frame, and the log said so mid-drag. The
+kernel's report is held until the hand lifts — a drag's frames are
+intentions, not the drawing.
+
+**Rejected:** a count or an area to tell the lens from the plate (the
+owner's bug 87 already killed that); re-reading a region at its pressed
+point when a named loop is gone (the circle deleted should refuse the cut,
+not turn it into the plate); treating a crossing-bounded cell as a region
+of its own (it is inside no closed loop, and the spec says a crossing closes
+nothing).
+
 ## 2026-11-30 — pull and press: the frames hold the radius, and a region keeps its point
 
 docs/plans/pull-and-press.md built on `claude/pull-and-press`. The reasoning

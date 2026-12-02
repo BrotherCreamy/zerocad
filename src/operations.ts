@@ -13,7 +13,7 @@ import {
   Model, ORIGIN, SETTABLE_PROPERTY, endName, endRelation, entityKind, extrudeOfDepth, extrudeOfEnd, isClosedEntity, isCurveKind, memberName,
   parseValueRef, referentOf, referentsOf, valueArgIndex,
   EXTENTS, FEATURE_MODES, isShellFeature, parseFaceName, wallName, type BlendFeature, type Entity, type Expansion, type Extent, type ExtrudeFeature, type FeatureDraft,
-  type FeatureEntry, type FeatureMode, type ModifierFeature, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionStep,
+  type FeatureEntry, type FeatureMode, type ModifierFeature, type Portion, type ProfileMember, type RegionEntry, type RegionOp, type RegionSide, type RegionStep,
   type ShellFeature, type SurfaceEntry,
 } from "./model.ts";
 import { shellThickness } from "./relations/blend.ts";
@@ -31,10 +31,22 @@ import { arcPoint, portionAngles, sweepsAs } from "./arcgeom.ts";
 import { curveFrame, featurePlane, framePlaneAxes, planeAxes } from "./curveplane.ts";
 import { facePlaneFor } from "./faceplane.ts";
 import {
-  describeLoop, findLoops, heldOnCurves, insideLoop, isVirtual, joinClasses, loopAround, memberLabel, parallel, type Held,
+  describeLoop, findLoops, heldOnCurves, insideLoop, isVirtual, joinClasses, loopAround, loopKey, memberLabel, parallel, type Held,
   type Loop, type LoopMember,
 } from "./loops.ts";
+import {
+  alignedTo, alike, alikeRefusal, cellIndex, cellInside, cellsArea, cellsOf, closedLoopsOf, depthBelow, faceNames, faceSignature, faceTree, findNamed, keyOf, loopLabel, loopSignature, memberText, namedLoop,
+  pointAlong, regionBoundary, regionMembers, regionValue, signatureLabel, treeDepth, within, type RegionValue, type Signature,
+} from "./regions.ts";
 import { cross3, dot3, lift3, sub3 } from "./vec3.ts";
+
+// The region's own readers live in regions.ts, below the solids and the faces
+// that read a feature's outline from them; what the tests and the layers above
+// asked of this file keeps its door here.
+export {
+  cellsArea, cellsOf, closedLoopsOf, depthBelow, faceNames, faceTree, loopLabel, regionArea, regionAtPoint, regionBoundary, regionHolds,
+  regionValue, settleSignature, treeDepth, within, type RegionValue,
+} from "./regions.ts";
 import { ungroup } from "./groups.ts";
 import { leaveFor, shrinkFor } from "./among.ts";
 
@@ -475,10 +487,10 @@ export const DEFAULT_DEPTH = Model.DEFAULT_RADIUS;
  *
  * A profile **found** — by `profileOf`, for a typed member or a click — may
  * run through a crossing, whose vertex is no point but a key (`l1×l5`, see
- * loops.ts). `crossings` says where each such key is now, which is where the
- * point that materialises it is seeded. It is never journalled, and nor is a
- * key: a key names a crossing by its place along an edge, and a drag can
- * renumber it.
+ * loops.ts). `crossings` says where each such key is now. Neither is ever
+ * journalled: a key names a crossing by its place along an edge, which a drag
+ * can renumber, and a crossing is no point of the feature's
+ * (docs/plans/cut-keeps-no-points.md) — the journal writes `null` for it.
  */
 export interface Profile {
   frame: string;
@@ -486,6 +498,8 @@ export interface Profile {
   crossings?: Map<string, number[]>;
   /** Where the face was pressed, in the world, when a press found it: what the region made for the feature remembers (`RegionStep.at`). */
   at?: number[];
+  /** The cell the outline was found as, when it was found (`profileOf`): what the region made for the feature reads its signature off. */
+  cell?: Loop;
 }
 
 /**
@@ -508,20 +522,27 @@ export interface Profile {
  * renderer and for `del`; the faces are drawn from the live geometry and
  * stored nowhere.
  *
- * **A region split by a crossing or a T extrudes as itself** — Onshape's
- * rule, and what the preview showed. Its members are *portions*: the part of
- * an edge between two vertices. A T's vertex is a point already, held on the
- * edge. A crossing's is not — nothing holds two edges where they cross — so
- * before anything is twinned, every crossing the profile runs through is
- * **materialised**: a real point, held `on` each edge the profile bounds there
- * (`oncircle` on an arc or circle) — the clause idiom `pt(on(_, "l1"), on(_,
- * "l5"))`, made by the operation and owned by the feature, so `del("e1")`
- * takes it as it takes a twin. Then a portion of a line twins to a line
- * between the twins of its ends, and a portion of an arc or circle to an arc
- * about the twinned centre between them; walls stand at every vertex, as
- * ever. A second extrude of the region across the line finds that point held
- * on both edges — a T, now — and twins it without making another: a stepped
- * block from one sketch.
+ * **A region split by a crossing or a T extrudes as itself, and a cut keeps
+ * no points of its own** (docs/plans/cut-keeps-no-points.md, bug 88). Its
+ * members are *portions*: the part of an edge between two vertices. A T's
+ * vertex is a point already, held on the edge, and is twinned and walled
+ * like a corner. A crossing's is not — nothing holds two edges where they
+ * cross — and **the feature makes nothing there**: no point, no relation
+ * holding one on either curve, no twin at the far end, no wall. The
+ * crossing is a place on the drawing, found again from where the curves are
+ * every time the feature is drawn or built (regions.ts, `featureOutline`),
+ * and its far end is drawn where the sweep puts it. So nothing the operation
+ * makes constrains the person's curves: the owner's circle across the
+ * plate's edge can be pulled onto the face and the notch becomes a round
+ * hole, where the points a cut used to make there, held `on` the edge and
+ * `oncircle` the circle, pinned the circle to the edge and bent the free
+ * plate instead (the owner, 2026-12-01: *"This doesn't make sense."*). A
+ * portion of a line between two real points twins to a line between their
+ * twins, a portion of an arc to an arc about the twinned centre; a portion
+ * that runs to a crossing twins only what is real of it — its centre, a real
+ * end — and has no twin member (`twins` holds null there). The chord and its
+ * squareness are measured from a real vertex or centre and its twin
+ * (`chordPair`).
  *
  * **Holes come with the loop.** Every loop inside the one extruded is part of
  * the profile — a hole, and inside a hole an island — and gets twins and walls
@@ -564,21 +585,23 @@ export interface Profile {
  * (relations, never positions) and checked closed, and that is all. A user
  * never needs to type them.
  *
- * **A vertex the model has no point by is one the call makes** — the rule
- * loops.ts reads a vertex by (`isVirtual`), carried into the journal. So the
- * entry names the points its expansion materialised (`p9` above), and a replay,
- * reaching the entry before `p9` exists, materialises it again under that name,
- * held on the edges that meet there. It is seeded where those edges' lines
- * come closest if both are lines, and between them otherwise: a placeholder,
- * which the saved values put right as they put back every twin. A key is
- * never a name here: a vertex spelled with `×` that is no point is refused.
+ * **A vertex at a crossing is written `null`** — `{"name":"c1","from":null,
+ * "to":null}`: the entry says the member runs to a crossing there and no
+ * more, since where the crossing is belongs to the drawing. Two members
+ * written so meet there, which is all the walk needs. A key is never a name
+ * here: a vertex spelled with `×` that is no point is refused.
  *
  * **`expansion` is for a replay, and only an old file's.** `9` re-expands the
  * call as a build of format 9 or below did — a lid frame with three points of
  * its own even where a lid corner already stands — and `10` as format 10 did,
  * a lid frame standing on the lid's corners, because the names a later entry
- * of that file holds were handed out by that expansion (see `Expansion`). A
- * typed call never passes it, and a new file never journals it.
+ * of that file holds were handed out by that expansion (see `Expansion`).
+ * `11` re-expands as a build of format 25 or below did, which **materialised**
+ * every crossing of its profile as a point held `on` both edges, twinned it
+ * and walled it — and then takes all of that away again (`unmaterialise`),
+ * so the names the file's later entries hold are the ones that build handed
+ * out, and no such point is left. A typed call never passes it, and a new
+ * file never journals it.
  *
  * An operation, refusing before it changes anything (`asOperation` records only
  * on success). 3D only.
@@ -593,16 +616,17 @@ export function extrude(model: Model, member: string, ...rest: unknown[]): strin
   if (typeof member === "string") member = standsFor(model, member);
   if (typeof member === "string" && model.regions.has(member)) {
     checkOptions(model, options, "extrude");
-    const profile = featureProfile(model, member, frame, loops, EXTRUDE);
+    const profile = featureProfile(model, member, frame, loops, EXTRUDE, x);
     return extruded(model, member, d, profile, x, options, member);
   }
   checkMember(model, member, "extrude");
   checkOptions(model, options, "extrude");
-  const found = loops != null ? givenProfile(model, member, frame, loops, EXTRUDE) : foundProfile(model, member, frame ?? null, EXTRUDE);
+  const found = loops != null ? givenProfile(model, member, frame, loops, EXTRUDE, x !== 12) : foundProfile(model, member, frame ?? null, EXTRUDE);
   const { profile, options: opts } = pressedOff(options, found);
   // A replay of a file from before regions: persist.ts gives the feature its
   // region in entries of its own, so the entry builds the feature and no more.
   if (!model.journalling) return extruded(model, member, d, profile, x, opts, null);
+  planSweep(model, profile, x); // the walk's own refusals first, before a region is looked for
   return onNewRegion(model, profile, member, (r) => extruded(model, r, d, profile, x, opts, r));
 }
 
@@ -632,11 +656,11 @@ function regionMember(model: Model, r: string, profile: Profile): string {
  * drawing stands (`regionProfile`), along `frame` or the region's own plane.
  */
 function featureProfile(model: Model, r: string, frame: string | null | undefined, loops: ProfileMember[][] | null | undefined,
-                        words: ProfileWords): Profile {
+                        words: ProfileWords, x: Expansion): Profile {
   const plane = frame ?? model.regionEntry(r).frame;
   if (loops != null) {
     const first = Array.isArray(loops) && Array.isArray(loops[0]) && loops[0].length ? memberName(loops[0][0]) : "";
-    return givenProfile(model, first, plane, loops, words);
+    return givenProfile(model, first, plane, loops, words, x !== 12);
   }
   return regionProfile(model, r, plane);
 }
@@ -800,7 +824,19 @@ function chooseMode(model: Model, name: string, o: FeatureOptions, op: string, l
  * Which expansion a feature was made by — and so which a replay must make it
  * by again, since the auto-names every later entry holds were handed out by it.
  *
- * - **11**, today's extrude and revolve: **no frame at all**. An extrude made
+ * - **12**, today's extrude and revolve: **no point at a crossing**
+ *   (docs/plans/cut-keeps-no-points.md). A profile that runs through a
+ *   crossing is twinned and walled only at its real vertices, and the
+ *   crossing is found again from the drawing whenever the feature is drawn
+ *   or built.
+ * - **11**, a file of format 25 or below: every crossing of the profile
+ *   **materialised** — a point held `on` both edges, twinned at the far end,
+ *   walled — which is what pinned the owner's circle to his plate's edge
+ *   (bug 88). Replayed exactly so, so the names come out as that file's
+ *   later entries hold them, and converted at once to 12 (`unmaterialise`):
+ *   the points, their holds, their twins and walls taken away by the ordinary
+ *   cascade, and whatever a later entry put on them dropped with it, said in
+ *   the log (persist.ts). Otherwise as 11 was: **no frame at all**. An extrude made
  *   a lid frame "so a sketch on the cap has a plane", and sketch-on-face builds
  *   that plane from the cap itself now (sketchface.ts); what the lid frame
  *   still did was double points — two rectangles extruded at once share one
@@ -830,14 +866,14 @@ function chooseMode(model: Model, name: string, o: FeatureOptions, op: string, l
  *
  * Today's is what every call makes, and what an entry with no expansion means.
  */
-export const EXPANSION: Readonly<Record<"extrude" | "revolve", Expansion>> = { extrude: 11, revolve: 11 };
+export const EXPANSION: Readonly<Record<"extrude" | "revolve", Expansion>> = { extrude: 12, revolve: 12 };
 
 function expansionOf(x: number | null | undefined, op: "extrude" | "revolve"): Expansion {
   if (x == null || x === EXPANSION[op]) return EXPANSION[op];
-  if (x === 9 || x === 10) return x;
+  if (x === 9 || x === 10 || x === 11) return x;
   const old = op === "extrude"
-    ? "9 or 10 (a file of version 9 or 10, whose lid frame had points of its own or stood on the lid's)"
-    : "9 or 10 (a file of version 9 or below, whose end frames had points of their own, or 10 to 12, whose end frames stood on the end face's corners)";
+    ? "9 or 10 (a file of version 9 or 10, whose lid frame had points of its own or stood on the lid's), or 11 (a file of 25 or below, which made a point at every crossing)"
+    : "9 or 10 (a file of version 9 or below, whose end frames had points of their own, or 10 to 12, whose end frames stood on the end face's corners), or 11 (a file of 25 or below, which made a point at every crossing)";
   throw new Error(`${op}'s expansion is ${old} or left out — got ${JSON.stringify(x)}`);
 }
 
@@ -856,6 +892,7 @@ export function extrudeProfile(model: Model, profile: Profile, depth?: number | 
   if (model.dim !== 3) throw new Error("extrude needs a 3D model — a 2D drawing has no direction out of its plane");
   checkOptions(model, options, "extrude");
   const d = extrudeDepth(depth);
+  planSweep(model, profile);
   return onNewRegion(model, profile, memberName(profile.loops[0][0]), (r) => extruded(model, r, d, profile, EXPANSION.extrude, options, r));
 }
 
@@ -876,11 +913,15 @@ function extrudeDepth(depth: number | null | undefined): number {
 function extruded(model: Model, head: string, d: number, profile: Profile, x: Expansion, options: FeatureOptions,
                   region: string | null): string {
   const member = region === null ? head : regionMember(model, region, profile);
-  const plan = planSweep(model, profile);
+  const plan = planSweep(model, profile, x);
   // The frame's +z when the call was made — where the twins are seeded, and nothing else.
   const z = planeAxes(model, profile.frame)!.n;
   const live = model.journalling;
   let chosen: FeatureOptions[] = [];
+  // What the entry says it was made by: today's, once an old file's 11 has had
+  // its points taken away again (`unmaterialise`) — the entry then means what
+  // it did and carries no name the model has not got; 9 and 10 stay.
+  let wrote: Expansion = x;
   // What the end resolved to, known once the body is made: journalled, so a replay searches nothing.
   let ended: Pick<FeatureOptions, "end" | "face" | "to"> = {};
   // The depth as journalled: the one typed, or turned round where a face to end on stood behind the sketch.
@@ -892,14 +933,18 @@ function extruded(model: Model, head: string, d: number, profile: Profile, x: Ex
     return Object.keys(o).length ? [o] : [];
   };
   // Options after the expansion: written out when there are options, so they do not land in its place.
-  const tail = () => (said().length ? [x === EXPANSION.extrude ? null : x, ...said()] : expansionArgs(x, "extrude"));
-  return model.asOperation("extrude", () => [head, depth, plan.frame, resolvedLoops(plan), ...tail()],
+  const tail = () => (said().length ? [wrote === EXPANSION.extrude ? null : wrote, ...said()] : expansionArgs(wrote, "extrude"));
+  return model.asOperation("extrude", () => [head, depth, plan.frame, resolvedLoops(model, plan), ...tail()],
     () => {
       // Seeded where the lid will stand when it is symmetric; a held end's lid
       // is seated on what holds it once the record says what that is.
       const name = extrudeBody(model, member, d, plan, z, x, options.end === "symmetric" ? d / 2 : d);
       const f = model.featureOf(name, "extrude");
       if (region !== null) f.region = region;
+      // An old file's expansion made points at the crossings: taken away now,
+      // before the end is held — the lid's point is read off what is left.
+      if (x !== 12) unmaterialise(model, name);
+      wrote = f.expansion;
       // Before the mode is chosen: the default reads the solid the end condition makes.
       if (options.end === "symmetric") {
         f.extent = "symmetric";
@@ -956,9 +1001,9 @@ const REVOLVE: ProfileWords = {
  *
  * A member that is part of its entity becomes a `Portion` between the
  * vertices it runs between, **in the entity's own direction** (loops.ts's
- * `memberLabel` order), whichever way the loop walks it; and each crossing
- * among those vertices is placed, from the span the loop found it at, so the
- * point that materialises it starts exactly there.
+ * `memberLabel` order), whichever way the loop walks it, with its `span`; a
+ * crossing among those vertices keeps its key for the walk, and `crossings`
+ * says where it is (regions.ts, `regionMembers`).
  */
 export function profileOf(model: Model, all: Loop[], index: number, frame?: string | null,
                           words: ProfileWords = EXTRUDE): Profile {
@@ -976,41 +1021,12 @@ export function profileOfLoops(model: Model, all: Loop[], indices: readonly numb
                                words: ProfileWords = EXTRUDE): Profile {
   const f = frame ?? orientingPlane(model, all[indices[0]]);
   void words;
-  return { frame: f, ...regionMembers(model, all, indices) };
-}
-
-/** `profileOf` without the frame: the loops' members, portions resolved, and where their crossings are. */
-function regionMembers(model: Model, all: Loop[], indices: readonly number[]): Pick<Profile, "loops" | "crossings"> {
-  const crossings = new Map<string, number[]>();
-  const loops = indices.map((i) => all[i].members.map((m): ProfileMember => {
-    if (m.span === null) return m.name;
-    const [from, to] = m.reversed ? [m.to!, m.from!] : [m.from!, m.to!];
-    [from, to].forEach((v, k) => {
-      if (isVirtual(model, v) && !crossings.has(v)) crossings.set(v, pointAlong(model, m.name, m.span![k]));
-    });
-    return { name: m.name, from, to };
-  }));
-  return { loops, crossings };
+  return { frame: f, ...regionMembers(model, all, indices), cell: all[indices[0]] };
 }
 
 /** `profileOf`, for a revolve: the same region, and refusals that say "revolve". */
 export function revolveProfileOf(model: Model, all: Loop[], index: number, toward?: number[]): Profile {
   return profileOf(model, all, index, orientingPlane(model, all[index], toward), REVOLVE);
-}
-
-/**
- * The point a fraction `t` along a line, arc or circle in its own direction —
- * loops.ts's measure of a span (a circle from its frame's +x, past 1 across
- * its seam).
- */
-function pointAlong(model: Model, name: string, t: number): number[] {
-  const e = model.entities.get(name)!;
-  if (e.kind === "line") {
-    const [a, b] = [model.coords(e.refs[0]), model.coords(e.refs[1])];
-    return a.map((x, i) => x + t * (b[i] - x));
-  }
-  const f = curveFrame(model, e)!;
-  return arcPoint(f, t * f.sweep);
 }
 
 /**
@@ -1028,17 +1044,6 @@ export function regionOf(all: Loop[], index: number): number[] {
     queue.push(...all[i].children);
   }
   return [index, ...inner.sort((a, b) => a - b)];
-}
-
-/**
- * How many loops down from `outer` the loop `inner` lies — 1 for a child, 2
- * for a child's child — or 0 when it is not inside `outer` at all (itself
- * included). Odd is a hole of `outer`'s region by even-odd, even an island.
- */
-export function depthBelow(all: Loop[], inner: number, outer: number): number {
-  let d = 0;
-  for (let p: number | null = inner; p !== null; p = all[p].parent, d++) if (p === outer) return d;
-  return 0;
 }
 
 /** The frames to try, the default first, then in creation order, the origin last — loops.ts's preference. */
@@ -1235,11 +1240,6 @@ function constructionBoundsNothing(name: string, op: string): string {
     + `makes it a boundary ${op} can use`;
 }
 
-/** A portion as `loops()` and the hover print it: `l1[p1→p9]`, in the entity's own direction. */
-function memberText(m: ProfileMember): string {
-  return typeof m === "string" ? m : `${m.name}[${m.from}→${m.to}]`;
-}
-
 /**
  * A profile handed over whole — the journal's, or typed — checked for shape: a
  * member is a name, or `{name, from, to}` naming two vertices. An entity may
@@ -1247,16 +1247,17 @@ function memberText(m: ProfileMember): string {
  * arcs of it), but whole only once, and no portion twice.
  */
 function givenProfile(model: Model, member: string, frame: string | null | undefined, loops: unknown,
-                      words: ProfileWords): Profile {
+                      words: ProfileWords, made = false): Profile {
   if (typeof frame !== "string") throw new Error("a profile given as loops needs the frame it is drawn on");
   model.planeKind(frame);
+  const vertex = (v: unknown) => typeof v === "string" || v === null;
   const isMember = (m: unknown) => typeof m === "string" || (m !== null && typeof m === "object" && !Array.isArray(m)
-    && ["name", "from", "to"].every((k) => typeof (m as Record<string, unknown>)[k] === "string"));
+    && typeof (m as Record<string, unknown>).name === "string" && vertex((m as Record<string, unknown>).from) && vertex((m as Record<string, unknown>).to));
   const ok = Array.isArray(loops) && loops.length > 0
     && loops.every((l) => Array.isArray(l) && l.length > 0 && l.every(isMember));
   if (!ok) {
     throw new Error(`${words.op}'s loops are lists of member names, the outer loop first — or {name, from, to} `
-      + "for the part of a member between two points");
+      + "for the part of a member between two vertices, a point's name or null for a crossing");
   }
   // Copied field by field, so nothing else a hand-written entry carried rides along into the journal.
   const given = (loops as ProfileMember[][]).map((l) => l.map((m): ProfileMember =>
@@ -1265,10 +1266,15 @@ function givenProfile(model: Model, member: string, frame: string | null | undef
   const wholes = flat.filter((m) => typeof m === "string");
   const parts = flat.filter((m): m is Portion => typeof m !== "string");
   const texts = parts.map(memberText);
-  if (new Set(wholes).size !== wholes.length || new Set(texts).size !== texts.length
+  // Two portions of one entity both written between crossings read the same
+  // (`c1[×→×]`): the two arcs of a circle a band crosses, told apart by the
+  // drawing and not by the record, so only named parts are held to once each.
+  const named = parts.filter((p) => p.from !== null || p.to !== null).map(memberText);
+  if (new Set(wholes).size !== wholes.length || new Set(named).size !== named.length
       || parts.some((p) => wholes.includes(p.name))) {
     throw new Error(`a member appears twice in ${words.op}'s loops`);
   }
+  void texts;
   if (!flat.some((m) => memberName(m) === member)) throw new Error(`"${member}" is not in the loops given`);
   // A profile handed over whole is walked by its joins and never asks
   // findLoops, so it has to be told what findLoops would have left out. A
@@ -1278,10 +1284,22 @@ function givenProfile(model: Model, member: string, frame: string | null | undef
   if (flagged !== undefined) throw new Error(constructionBoundsNothing(flagged, words.op));
   for (const p of parts) {
     for (const v of [p.from, p.to]) {
-      if (!model.entities.has(v) && v.includes("×")) {
+      if (v !== null && !model.entities.has(v) && v.includes("×")) {
         throw new Error(`"${v}" is a crossing's key, not a point — a key names a crossing by where it lies along an `
-          + `edge, and a drag can renumber it, so a profile names real points. ${words.op} by a member's name, or `
-          + `click the region with the ${words.op} tool, and the crossing is made a point for you`);
+          + `edge, and a drag can renumber it, so a profile writes a crossing as null. ${words.op} by a member's name, or `
+          + `click the region with the ${words.op} tool`);
+      }
+    }
+  }
+  // A vertex that is no point and no key — the name a file of 25 or below
+  // gave a crossing it made a point of — is a crossing here: nothing by that
+  // name will be made. Kept only where the expansion is the one that made it
+  // (`made`), to make it again under that name and then take it away.
+  if (!made) {
+    for (const p of parts) {
+      for (const k of ["from", "to"] as const) {
+        const v = p[k];
+        if (v !== null && !model.entities.has(v)) p[k] = null;
       }
     }
   }
@@ -1292,7 +1310,11 @@ function givenProfile(model: Model, member: string, frame: string | null | undef
 interface Walked {
   name: string;
   kind: "line" | "arc" | "circle" | "ellipse" | "spline" | "earc" | "bspline";
-  /** Its ends in walk order; null for a whole circle. */
+  /**
+   * Its ends in walk order; null for a whole circle. A vertex is a point's
+   * name, or — at a crossing — a key (a found profile's) or null (a journal's):
+   * no point, and nothing the feature makes (`isReal`).
+   */
   from: string | null;
   to: string | null;
   /**
@@ -1300,7 +1322,7 @@ interface Walked {
    * arc's start and end, a portion's `from` and `to` — the direction its twin
    * is made in. Null for a whole circle.
    */
-  ends: [string, string] | null;
+  ends: [string | null, string | null] | null;
   /** Whether it is part of its entity. */
   part: boolean;
 }
@@ -1311,13 +1333,18 @@ interface SweepPlan {
   loops: ProfileMember[][];
   walked: Walked[][];
   classOf: Map<string, number>;
-  /** Where a found profile's crossings are now — seeds for the points that materialise them. */
+  /** Where a found profile's crossings are now — an old expansion's seeds for the points it made of them. */
   crossings: Map<string, number[]> | null;
-  /** The vertices that are no point yet, in walk order, each with the edges the profile bounds there. */
+  /**
+   * **Expansion 11 only** (an old file's): the vertices that are no point yet,
+   * in walk order, each with the edges the profile bounds there — what that
+   * expansion materialised. Empty for today's, which makes nothing at a
+   * crossing.
+   */
   toMake: { v: string; edges: string[] }[];
   /** The frames an old revolve turns for its end face (`sweptFrames`) — empty for everything today makes. */
   swept: string[];
-  /** Each vertex the body materialised, to the point it made — filled by the body, read by the journal. */
+  /** Each vertex an old expansion materialised, to the point it made — filled by the body, read by the journal. */
   made: Map<string, string>;
 }
 
@@ -1325,22 +1352,38 @@ interface SweepPlan {
  * Everything an extrude or revolve checks before it makes anything: the frame
  * has a plane, and every loop walks closed by its joins. Read off relations
  * and names only — which is what lets a replay, running on seeds, plan exactly
- * what the call did.
+ * what the call did. `x` is the expansion the plan is for: 11, an old
+ * file's, lists the crossings it made points of; anything else makes none.
  */
-function planSweep(model: Model, profile: Profile): SweepPlan {
+function planSweep(model: Model, profile: Profile, x: Expansion = EXPANSION.extrude): SweepPlan {
   if (!planeAxes(model, profile.frame)) throw new Error(`"${profile.frame}" has collapsed — it has no plane for a profile to lie in`);
   const classOf = joinClasses(model);
   const held = heldOnCurves(model);
   const walked = profile.loops.map((members) => walkLoop(model, classOf, held, members));
-  const toMake: { v: string; edges: string[] }[] = [];
-  for (const w of walked.flat()) {
-    for (const v of [w.from, w.to]) {
-      if (v === null || model.entities.has(v) || toMake.some((t) => t.v === v)) continue;
-      const edges = [...new Set(walked.flat().filter((m) => m.ends?.includes(v)).map((m) => m.name))];
-      if (edges.length < 2) {
-        throw new Error(`"${v}" would be made where "${edges[0]}" meets only itself — a crossing is where two edges meet`);
+  // A crossing is where two edges meet: a profile that runs along one entity,
+  // then along the same entity again through a vertex that is no point, names
+  // a crossing of that entity with itself — a point the drawing does not have
+  // (a name a file of 25 or below gave one, or a typo), on one edge only.
+  for (const loop of walked) {
+    loop.forEach((w, i) => {
+      const next = loop[(i + 1) % loop.length];
+      if (w.to === null && loop.length > 1 && next.name === w.name) {
+        throw new Error(`"${w.name}" meets only itself where the profile ${loopLabel(profile.loops[walked.indexOf(loop)])} has a vertex that is no point — `
+          + "a crossing is where two edges meet. Name a point of the drawing, or hold one there");
       }
-      toMake.push({ v, edges });
+    });
+  }
+  const toMake: { v: string; edges: string[] }[] = [];
+  if (x !== 12) {
+    for (const w of walked.flat()) {
+      for (const v of [w.from, w.to]) {
+        if (v === null || model.entities.has(v) || toMake.some((t) => t.v === v)) continue;
+        const edges = [...new Set(walked.flat().filter((m) => m.ends?.includes(v)).map((m) => m.name))];
+        if (edges.length < 2) {
+          throw new Error(`"${v}" would be made where "${edges[0]}" meets only itself — a crossing is where two edges meet`);
+        }
+        toMake.push({ v, edges });
+      }
     }
   }
   return {
@@ -1349,9 +1392,22 @@ function planSweep(model: Model, profile: Profile): SweepPlan {
   };
 }
 
-/** The profile as the journal and the record carry it: every vertex a real point, those just made by their new names. */
-function resolvedLoops(plan: SweepPlan): ProfileMember[][] {
-  const real = (v: string) => plan.made.get(v) ?? v;
+/** Whether a vertex of a plan is a real point — a point's name, after any an old expansion made (`real`). Null and a crossing's key are not. */
+function isReal(model: Model, v: string | null): v is string {
+  return v !== null && model.entities.get(v)?.kind === "point";
+}
+
+/**
+ * The profile as the journal and the record carry it: a real point by its
+ * name (an old expansion's just-made points by their new names), and **a
+ * crossing as null** — never its key, which the next drag can renumber.
+ */
+function resolvedLoops(model: Model, plan: SweepPlan): ProfileMember[][] {
+  const real = (v: string | null): string | null => {
+    if (v === null) return null;
+    const p = plan.made.get(v) ?? v;
+    return model.entities.get(p)?.kind === "point" ? p : null;
+  };
   return plan.loops.map((l) => l.map((m) => (typeof m === "string" ? m : { name: m.name, from: real(m.from), to: real(m.to) })));
 }
 
@@ -1364,9 +1420,12 @@ function resolvedLoops(plan: SweepPlan): ProfileMember[][] {
  *
  * A portion's ends are its `from` and `to`, and each must be on its entity *by
  * a relation*: one of its own ends (or joined to one), or a point held on it
- * as loops.ts reads a T (`heldOnCurves`). A vertex that is no point yet is one
- * the call will make, held on the edges that meet there, and is a class of its
- * own until then.
+ * as loops.ts reads a T (`heldOnCurves`). **A vertex that is no point is a
+ * crossing** — a found profile's key, or a journal's null — and two members
+ * meet there exactly when both end in one: a found profile's keys are the
+ * same key, and a journal's nulls are read as meeting, which is all the entry
+ * says of them (an old expansion's vertex, a name no point has yet, is a
+ * class of its own until it is made).
  */
 function walkLoop(model: Model, classOf: Map<string, number>, held: Held[], members: ProfileMember[]): Walked[] {
   const names = members.map(memberName);
@@ -1378,7 +1437,7 @@ function walkLoop(model: Model, classOf: Map<string, number>, held: Held[], memb
     }
     return e;
   };
-  const cls = (p: string) => classKey(classOf, p);
+  const cls = (p: string | null) => (p === null ? null : classKey(classOf, p));
   // An open spline runs between its first and last points; a closed one is a
   // loop on its own, as a circle is.
   // An elliptical arc and a spline of control points run between their own two (`EntityKindSpec.ends`).
@@ -1386,9 +1445,10 @@ function walkLoop(model: Model, classOf: Map<string, number>, held: Held[], memb
     (e.kind === "line" ? [e.refs[0], e.refs[1]] : e.kind === "arc" ? [e.start, e.end]
       : e.kind === "spline" && !e.closed ? [e.points[0], e.points[e.points.length - 1]] : entityKind(e.kind)?.ends?.(e) ?? null);
   const closedOnItself = (e: Entity) => isClosedEntity(e);
-  const onIt = (v: string, e: Entity): boolean => {
+  const onIt = (v: string | null, e: Entity): boolean => {
+    if (v === null) return true; // a crossing: on both edges by where they are
     const kind = model.entities.get(v)?.kind;
-    if (kind === undefined) return true; // made by the call, on the edges that meet there
+    if (kind === undefined) return true; // a crossing's key, or a vertex an old expansion makes
     if (kind !== "point") throw new Error(`"${v}" is a ${kind}, not a point — a part of an edge runs between two points`);
     if (ownEnds(e)?.some((q) => cls(q) === cls(v))) return true;
     return held.some((h) => h.curve === e.name && cls(h.point) === cls(v));
@@ -1414,11 +1474,11 @@ function walkLoop(model: Model, classOf: Map<string, number>, held: Held[], memb
         + "an edge from its first point to its last or a loop on its own; nothing yet can make part of one "
         + "(a curve crossing it, or a point held on it, cuts it)");
     }
-    if (m.from === m.to) throw new Error(`the part of "${m.name}" from "${m.from}" to itself is no part — name the whole member`);
+    if (m.from !== null && m.from === m.to) throw new Error(`the part of "${m.name}" from "${m.from}" to itself is no part — name the whole member`);
     for (const v of [m.from, m.to]) {
       if (!onIt(v, e)) throw new Error(`"${v}" is not on "${m.name}" — a part of an edge runs between its own points, or points held on it`);
     }
-    return { e, own: [m.from, m.to] as [string, string], part: true };
+    return { e, own: [m.from, m.to] as [string | null, string | null], part: true };
   });
   if (members.length === 1) {
     const { e, part } = resolved[0];
@@ -1427,15 +1487,15 @@ function walkLoop(model: Model, classOf: Map<string, number>, held: Held[], memb
     }
     return [{ name: e.name, kind: e.kind as Walked["kind"], from: null, to: null, ends: null, part: false }];
   }
-  const ends = (i: number): [string, string] => {
+  const ends = (i: number): [string | null, string | null] => {
     const { e, own } = resolved[i];
     const noun = e.kind === "ellipse" ? "n ellipse" : e.kind === "spline" ? " closed spline" : " circle";
     if (!own) throw new Error(`a${noun} is a loop on its own — the whole of "${e.name}" cannot be part of the loop ${label}${e.kind === "circle" ? " (a part of it can)" : ""}`);
     return own;
   };
-  const meets = (p: string, i: number) => ends(i).some((q) => cls(q) === cls(p));
+  const meets = (p: string | null, i: number) => ends(i).some((q) => cls(q) === cls(p));
   const apart = (a: string, b: string) => new Error(`"${a}" and "${b}" do not meet — the loop ${label} is not closed`);
-  const walk = (i: number, from: string, to: string): Walked =>
+  const walk = (i: number, from: string | null, to: string | null): Walked =>
     ({ name: names[i], kind: resolved[i].e.kind as Walked["kind"], from, to, ends: ends(i), part: resolved[i].part });
 
   const [a0, b0] = ends(0);
@@ -1459,15 +1519,15 @@ function classKey(classOf: Map<string, number>, p: string): number | string {
 }
 
 /**
- * Makes every vertex of the profile that is no point yet a real one — a
- * crossing, at the call; at a replay, the point the journal names — held on
- * each edge the profile bounds there: `on` on a line, `oncircle` on an arc or
- * circle. In walk order, so a replay makes the same points and relations under
- * the same names. Everything made goes through `made` (the feature owns it).
- *
- * At the call each is auto-named and seeded where the loop found the crossing.
- * At a replay it takes the journal's name and a placeholder seed (see
- * `extrude`), which the saved values put right.
+ * **Expansion 11 only — a file of format 25 or below replaying**: makes every
+ * vertex of the profile that is no point yet a real one, under the name the
+ * journal gives it, held on each edge the profile bounds there: `on` on a
+ * line, `oncircle` on an arc or circle. In walk order, so the replay makes
+ * the same points and relations under the same names that build did, and
+ * every later entry of the file lands where it meant to. Everything made goes
+ * through `made` (the feature owns it) — and is taken away again as soon as
+ * the feature stands (`unmaterialise`): a crossing is no point of a feature's
+ * (docs/plans/cut-keeps-no-points.md). Today's expansion lists nothing here.
  */
 function materialise(model: Model, plan: SweepPlan, made: (name: string) => string): void {
   for (const { v, edges } of plan.toMake) {
@@ -1579,22 +1639,61 @@ function selfPairs(model: Model, plan: SweepPlan, real: (v: string) => string): 
   return [...seen.values(), ...curves].flatMap((n) => [n, n]);
 }
 
-/** Twins a member's points as the walk meets them — its from, its centre if it has one, its to — so they are named in that order. */
+/**
+ * Twins a member's points as the walk meets them — its from, its centre if it
+ * has one, its to — so they are named in that order. **Only the real ones**:
+ * a crossing is no point and gets no twin (docs/plans/cut-keeps-no-points.md),
+ * so a portion of a circle between two crossings twins its centre alone.
+ */
 function twinPoints(model: Model, m: Walked, real: (v: string) => string, twinOf: (p: string) => string): void {
   const e = model.entities.get(m.name)!;
+  const vertex = (v: string | null) => { if (v !== null && isReal(model, real(v))) twinOf(real(v)); };
   if (e.kind === "circle" && !m.part) { twinOf(e.center); return; }
   if (e.kind === "ellipse") { twinOf(e.center); twinOf(e.major); return; }
   // An elliptical arc's: its ends as an arc's, and its axes as an ellipse's.
-  if (e.kind === "earc") { twinOf(real(m.from!)); twinOf(e.center); twinOf(e.major); twinOf(real(m.to!)); return; }
+  if (e.kind === "earc") { vertex(m.from); twinOf(e.center); twinOf(e.major); vertex(m.to); return; }
   // A spline's every point, in the way the walk goes along it — a spline of control points' too.
   if (e.kind === "spline" || e.kind === "bspline") {
     const pts = m.from !== null && m.from !== e.points[0] ? [...e.points].reverse() : e.points;
     for (const p of pts) twinOf(real(p));
     return;
   }
-  twinOf(real(m.from!));
+  vertex(m.from);
   if (e.kind === "arc" || e.kind === "circle") twinOf(e.center);
-  twinOf(real(m.to!));
+  vertex(m.to);
+}
+
+/** Whether every end of a walked member is a real point — what a twin member and a wall need at each end. */
+function realEnds(model: Model, m: Walked, real: (v: string) => string): boolean {
+  return m.ends === null || m.ends.every((v) => v !== null && isReal(model, real(v)));
+}
+
+/**
+ * **The point a depth is measured from when the outline has none of its own**
+ * — a slot right across a plate, every vertex of its region a crossing
+ * (docs/plans/cut-keeps-no-points.md, the oracle's `cut-that-splits`). The
+ * person's curves still have points: the first own point of the first member
+ * that is a curve of the person's and not a piece another feature made (the
+ * slot's corner, not the plate's lid corner, which is the plate's twin and
+ * would double a point there). Its twin at the far end is the chord's, as a
+ * circle's centre's is for a lens: a point of the person's, moved by the
+ * depth, holding nothing of the person's where it is.
+ */
+function anchorPoint(model: Model, plan: SweepPlan): string {
+  const made = new Set([...model.features.values()].flatMap((g) => g.owns));
+  const own = (m: Walked): string | null => {
+    const e = model.entities.get(m.name);
+    if (!e) return null;
+    const refs = model.refsOf(e).filter((p) => model.entities.get(p)?.kind === "point");
+    return refs[0] ?? null;
+  };
+  const members = plan.walked.flat();
+  const first = members.find((m) => !made.has(m.name) && own(m) !== null) ?? members.find((m) => own(m) !== null);
+  if (!first) {
+    throw new Error(`the profile ${loopLabel(plan.loops[0])} has no point of the person's to measure a depth from — `
+      + "hold one of its corners (a point on both edges), or extrude a loop that has a corner or a centre");
+  }
+  return own(first)!;
 }
 
 /**
@@ -1604,11 +1703,15 @@ function twinPoints(model: Model, m: Walked, real: (v: string) => string, twinOf
  * normal, so the same part; a circle for a whole circle. A curve's twin is
  * seeded facing `normalFor` its base (its base's normal moved as the twin is:
  * as it is, for a translation; turned, for a turn) — a seed, which the
- * feature's dimension then holds (`extrusion`, `revolution`).
+ * feature's dimension then holds (`extrusion`, `revolution`). **Null for a
+ * portion that runs to a crossing**: there is no point at the far end to twin
+ * between, and the rim there is drawn from the outline swept
+ * (docs/plans/cut-keeps-no-points.md).
  */
 function twinMember(model: Model, m: Walked, real: (v: string) => string, twinOf: (p: string) => string,
-                    normalFor: (curve: string) => number[]): string {
+                    normalFor: (curve: string) => number[]): string | null {
   const e = model.entities.get(m.name)!;
+  if (!realEnds(model, m, real)) return null;
   if (e.kind === "circle" && !m.part) return model.addCircle(twinOf(e.center), model.radius(e.name), normalFor(e.name)).name;
   // A whole ellipse's twin: its centre's and major end's twins, its minor, its
   // normal — the depth holds the minor and the normal to the base's (`extrusion`).
@@ -1627,7 +1730,7 @@ function twinMember(model: Model, m: Walked, real: (v: string) => string, twinOf
   }
   // The piece of a spline: the same knots on its points' twins — exactly the curve moved, a B-spline being affine in its points.
   if (e.kind === "bspline") return addBSpline(model, e.points.map((p) => twinOf(real(p))), e.knots).name;
-  const [a, b] = m.ends!.map((v) => twinOf(real(v)));
+  const [a, b] = m.ends!.map((v) => twinOf(real(v!)));
   if (e.kind === "line") return model.addLine(a, b).name;
   if (e.kind === "arc" || e.kind === "circle") return model.addArc(twinOf(e.center), a, b, model.radius(e.name), normalFor(e.name)).name;
   throw new Error(`"${m.name}" is not a line, arc or circle`); // unreachable: walkLoop checked
@@ -1640,12 +1743,12 @@ function twinMember(model: Model, m: Walked, real: (v: string) => string, twinOf
  * deleting a profile member does, and a record never names a point that is
  * gone.
  */
-function builtOn(plan: SweepPlan): string[] {
+function builtOn(model: Model, plan: SweepPlan): string[] {
   const out = new Set<string>();
   for (const loop of plan.loops) {
     for (const m of loop) {
       out.add(memberName(m));
-      if (typeof m !== "string") for (const v of [m.from, m.to]) if (!plan.made.has(v)) out.add(v);
+      if (typeof m !== "string") for (const v of [m.from, m.to]) if (isReal(model, v) && !plan.made.has(v)) out.add(v);
     }
   }
   return [...out];
@@ -1680,16 +1783,19 @@ function extrudeBody(model: Model, member: string, depth: number, plan: SweepPla
 
   // A twin curve faces as its base does: a translation turns nothing, so it is
   // the same orientation and the same arc, with no side to decide — and the
-  // depth holds the two normals together from here on (`extrusion`).
-  const twins = walked.map((loop) => loop.map((m) => made(twinMember(model, m, real, twinOf, (c) => model.normalOf(c)))));
+  // depth holds the two normals together from here on (`extrusion`). A
+  // portion running to a crossing has none (`twinMember`).
+  const own = (n: string | null) => (n === null ? null : made(n));
+  const twins = walked.map((loop) => loop.map((m) => own(twinMember(model, m, real, twinOf, (c) => model.normalOf(c)))));
 
-  // A wall at every corner, base to twin — once per joined class, so a corner
-  // two loops share has one. A circle has none (see `extrude`).
+  // A wall at every real corner, base to twin — once per joined class, so a
+  // corner two loops share has one. A circle has none (see `extrude`), and
+  // nor has a crossing: its wall line is drawn from the outline swept.
   const walls: string[] = [];
   const walled = new Set<number | string>();
   for (const loop of walked) {
     for (const m of loop) {
-      if (m.from === null) continue;
+      if (m.from === null || !isReal(model, real(m.from))) continue;
       const k = classKey(classOf, real(m.from));
       if (walled.has(k)) continue;
       walled.add(k);
@@ -1702,14 +1808,21 @@ function extrudeBody(model: Model, member: string, depth: number, plan: SweepPla
   // then the curves' radii, then an old lid frame's own points.
   const pairs: string[] = [];
   for (const { base, twin } of byClass.values()) pairs.push(base, twin);
-  walked.forEach((loop, i) => loop.forEach((m, j) => { if (m.kind !== "line") pairs.push(m.name, twins[i][j]); }));
+  walked.forEach((loop, i) => loop.forEach((m, j) => { const t = twins[i][j]; if (m.kind !== "line" && t !== null) pairs.push(m.name, t); }));
   pairs.push(...(lid?.own ?? []));
+  // A profile every vertex of which is a crossing (a slot right across the
+  // plate) has nothing on its outline to measure a depth from: a point of the
+  // person's curves, off the outline, is twinned for it (`anchorPoint`).
+  if (!chordPair(model, frame, pairs)) {
+    const a = anchorPoint(model, plan);
+    pairs.unshift(a, twinOf(a));
+  }
   const held = made(extrusion(model, frame, depth, ...pairs));
 
   const name = model.addFeature({
     kind: "extrude", member, frame, ...(top === undefined ? {} : { top }), depth: held, expansion: x,
-    loops: resolvedLoops(plan), twins, walls,
-    names: [...new Set([...builtOn(plan), ...planeNames(model, frame), ...owns])], owns,
+    loops: resolvedLoops(model, plan), twins, walls,
+    names: [...new Set([...builtOn(model, plan), ...planeNames(model, frame), ...owns])], owns,
   }).name;
   squareChord(model, name, held);
   flattenProfile(model, name);
@@ -1907,7 +2020,7 @@ export function revolve(model: Model, member: string, axis: string, ...rest: unk
   if (typeof member === "string" && model.regions.has(member)) {
     axisReader(model, axis);
     checkOptions(model, options, "revolve");
-    const profile = featureProfile(model, member, frame, loops, REVOLVE);
+    const profile = featureProfile(model, member, frame, loops, REVOLVE, x);
     if (loops == null) checkRevolve(model, profile, axis);
     return revolved(model, member, axis, a, profile, x, isFullTurn(a) ? [] : sweptFrames(model, profile.frame, x, swept), options, member);
   }
@@ -1915,11 +2028,12 @@ export function revolve(model: Model, member: string, axis: string, ...rest: unk
   refuseEllipse(model, member);
   axisReader(model, axis); // a name that is not an axis says so before anything is looked for
   checkOptions(model, options, "revolve");
-  const found = loops != null ? givenProfile(model, member, frame, loops, REVOLVE) : foundProfile(model, member, frame ?? null, REVOLVE);
+  const found = loops != null ? givenProfile(model, member, frame, loops, REVOLVE, x !== 12) : foundProfile(model, member, frame ?? null, REVOLVE);
   const { profile, options: opts } = pressedOff(options, found);
   if (loops == null) checkRevolve(model, profile, axis);
   const turned = isFullTurn(a) ? [] : sweptFrames(model, profile.frame, x, swept);
   if (!model.journalling) return revolved(model, member, axis, a, profile, x, turned, opts, null);
+  planSweep(model, profile, x); // the walk's own refusals first, before a region is looked for
   return onNewRegion(model, profile, member, (r) => revolved(model, r, axis, a, profile, x, turned, opts, r));
 }
 
@@ -1936,6 +2050,7 @@ export function revolveProfile(model: Model, profile: Profile, axis: string, ang
   axisReader(model, axis);
   checkOptions(model, options, "revolve");
   checkRevolve(model, profile, axis);
+  planSweep(model, profile);
   return onNewRegion(model, profile, memberName(profile.loops[0][0]), (r) => revolved(model, r, axis, a, profile, EXPANSION.revolve, [], options, r));
 }
 
@@ -1951,7 +2066,8 @@ function revolveAngle(angle: number | null | undefined): number {
 function revolved(model: Model, head: string, axis: string, a: number, profile: Profile, x: Expansion,
                   swept: string[], options: FeatureOptions, region: string | null): string {
   const member = region === null ? head : regionMember(model, region, profile);
-  const plan = { ...planSweep(model, profile), swept };
+  const plan = { ...planSweep(model, profile, x), swept };
+  let wrote: Expansion = x; // as `extruded`'s: today's once an old 11 has been taken away again
   // An ellipse anywhere in the profile — the outline or a hole — has no
   // surface of revolution this app can write (`refuseEllipse`).
   const oval = plan.walked.flat().find((w) => w.kind === "ellipse" || w.kind === "earc");
@@ -1964,12 +2080,14 @@ function revolved(model: Model, head: string, axis: string, a: number, profile: 
   const live = model.journalling;
   let chosen: FeatureOptions[] = [];
   const end = () => (chosen.length
-    ? [x === EXPANSION.revolve ? null : x, tail.length ? tail[0] : null, ...chosen]
-    : [...expansionArgs(x, "revolve"), ...tail]);
-  return model.asOperation("revolve", () => [head, axis, a, plan.frame, resolvedLoops(plan), ...end()],
+    ? [wrote === EXPANSION.revolve ? null : wrote, tail.length ? tail[0] : null, ...chosen]
+    : [...expansionArgs(wrote, "revolve"), ...tail]);
+  return model.asOperation("revolve", () => [head, axis, a, plan.frame, resolvedLoops(model, plan), ...end()],
   () => {
     const name = revolveBody(model, member, axis, a, plan, x);
     if (region !== null) model.featureOf(name).region = region;
+    if (x !== 12) unmaterialise(model, name);
+    wrote = model.featureOf(name).expansion;
     chosen = chooseMode(model, name, options, "revolve", live);
     return name;
   });
@@ -2041,11 +2159,18 @@ function checkRevolveIn(model: Model, profile: Pick<Profile, "loops" | "crossing
   }
   // Which side of the axis, across the plane: the in-plane direction square to it.
   const w = cross3(plane.n, ax.dir);
-  const at = (v: string) => profile.crossings?.get(v) ?? model.coords(v);
+  // A crossing's place: where the found profile says it is, or along the part's
+  // span; a journal's bare null (no span, a replay) measures the whole member.
+  const at = (m: Portion, v: string | null, k: 0 | 1): number[] | null => {
+    if (v !== null && profile.crossings?.has(v)) return profile.crossings.get(v)!;
+    if (v !== null && model.entities.get(v)?.kind === "point") return model.coords(v);
+    return m.span ? pointAlong(model, m.name, m.span[k]) : null;
+  };
   let lo = Infinity, hi = -Infinity;
   for (const m of members) {
     const e = model.entities.get(memberName(m))!;
-    const ends = typeof m === "string" ? null : [at(m.from), at(m.to)] as [number[], number[]];
+    const [a, b] = typeof m === "string" ? [null, null] : [at(m, m.from, 0), at(m, m.to, 1)];
+    const ends = a && b ? [a, b] as [number[], number[]] : null;
     for (const s of sideRange(model, e, ax.origin, w, ends)) { lo = Math.min(lo, s); hi = Math.max(hi, s); }
   }
   if (lo < -tol && hi > tol) {
@@ -2096,10 +2221,10 @@ function revolveBody(model: Model, member: string, axis: string, angle: number, 
   const made = (name: string) => { owns.push(name); return name; };
   materialise(model, plan, made);
   const real = (v: string) => plan.made.get(v) ?? v;
-  const loops = resolvedLoops(plan);
+  const loops = resolvedLoops(model, plan);
   const axisOn = referentOf(axis)!;
   // Built on: the profile, its sketch frame and the axis (a profile edge may be the axis — named once).
-  const base = [...builtOn(plan), ...planeNames(model, frame), ...planeNames(model, axisOn)];
+  const base = [...builtOn(model, plan), ...planeNames(model, frame), ...planeNames(model, axisOn)];
 
   if (isFullTurn(angle)) {
     // No end face to twin onto: the profile named by itself, so the angle can
@@ -2135,8 +2260,9 @@ function revolveBody(model: Model, member: string, axis: string, angle: number, 
   if (x === 10) endFrames(byClass);
 
   // Each member's twin in its own direction, a curve facing its base turned:
-  // the same arc, turned, with no side to decide.
-  const twins = walked.map((loop) => loop.map((m) => made(twinMember(model, m, real, twinOf, turnedNormal))));
+  // the same arc, turned, with no side to decide. None for a portion running
+  // to a crossing (`twinMember`).
+  const twins = walked.map((loop) => loop.map((m) => { const t = twinMember(model, m, real, twinOf, turnedNormal); return t === null ? null : made(t); }));
 
   // The angle: corners and centres first (the label sits on the first corner's
   // path), then the curves' radii and normals, then an old file's frames — as
@@ -2144,7 +2270,7 @@ function revolveBody(model: Model, member: string, axis: string, angle: number, 
   // a frame's point only where no corner pair already does (see `revolution`).
   const pairs: string[] = [];
   for (const { base: b, twin } of byClass.values()) pairs.push(b, twin);
-  walked.forEach((loop, i) => loop.forEach((m, j) => { if (m.kind !== "line") pairs.push(m.name, twins[i][j]); }));
+  walked.forEach((loop, i) => loop.forEach((m, j) => { const t = twins[i][j]; if (m.kind !== "line" && t !== null) pairs.push(m.name, t); }));
   for (const [fr, tf] of twinFrame) pairs.push(fr, tf);
   const held = made(revolution(model, axis, angle, ...pairs));
 
@@ -2164,7 +2290,7 @@ function revolveBody(model: Model, member: string, axis: string, angle: number, 
  * no frame (`Expansion`).
  */
 function sweptFrames(model: Model, frame: string, x: Expansion, given: unknown): string[] {
-  if (x === 11) {
+  if (x === 11 || x === 12) {
     if (given != null) throw new Error("today's revolve turns no frames — only an old file's names the frames it turned");
     return [];
   }
@@ -2539,7 +2665,7 @@ function setAside(model: Model, f: FeatureEntry, job: Rounding): void {
   for (const l of gone) {
     add(l, false);
     const t = twins[flat.indexOf(l)];
-    if (t !== undefined && model.entities.has(t)) {
+    if (t != null && model.entities.has(t)) {
       add(t, true);
       model.setConstruction(t, true);
     }
@@ -2564,12 +2690,68 @@ function setAside(model: Model, f: FeatureEntry, job: Rounding): void {
 /** Every region step that named a line a cut set aside names the shorter line made in its place: a face is found again by its member. */
 function renameInRegions(model: Model, job: Rounding): void {
   if (!job.map.size) return;
+  const rename = (n: string) => job.map.get(n) ?? n;
   for (const r of model.regions.values()) {
     for (const st of r.steps) {
-      st.member = job.map.get(st.member) ?? st.member;
+      st.member = rename(st.member);
       st.face = st.face.map((m) => renamed(m, job));
+      // The signature's loops follow the lines made in the legs' place too: the
+      // arc the cut adds is found by the superset rule (regions.ts, `regionValue`).
+      if (st.inside) st.inside = st.inside.map((l) => l.map(rename));
+      if (st.outside) st.outside = st.outside.map((l) => l.map(rename));
+      if (st.sides) st.sides = st.sides.map(([c, s]) => [rename(c), s]);
     }
   }
+  model.revision++;
+}
+
+/**
+ * **A trim tells the regions on the edge it shortened which loop that edge is
+ * in now.** A region is inside the loops its signature names, each found
+ * again as the loop those entities form (regions.ts, `findNamed`); a trim
+ * re-points an edge's end onto the curve that cut it, and the loop the edge
+ * was in may close no more — the plate's four sides, one of them now ending
+ * at a line drawn across, do not — while a new one closes through the
+ * trimmed edge and the cutter. Where that leaves exactly one closed loop of
+ * the region's plane running along the trimmed edge, the signature names it
+ * in the old loop's place: what the trim did, said by the one operation that
+ * knows. Where it leaves none (the cutter's far end is free: the piece left
+ * is bounded by a crossing, and a crossing closes nothing), or several, the
+ * signature is left as it was and the region says its loop is gone, until
+ * the drawing closes again — trimming the far edge to the cutter too does.
+ * Returns what undoes it, for a trim that is taken back.
+ */
+export function reclosedInRegions(model: Model, curve: string): () => void {
+  const undo: (() => void)[] = [];
+  let closed: Loop[] | null = null;
+  const closedNow = () => {
+    if (closed === null) {
+      try {
+        closed = closedLoopsOf(model);
+      } catch {
+        closed = [];
+      }
+    }
+    return closed;
+  };
+  for (const r of model.regions.values()) {
+    const first = r.steps[0];
+    if (!first.inside) continue;
+    first.inside.forEach((names, k) => {
+      if (!names.includes(curve) || findNamed(model, closedNow(), names).length) return;
+      const axes = planeAxes(model, r.frame);
+      const hits = closedNow().filter((l) => l.members.some((m) => m.name === curve) && (!axes || parallel(l.plane.normal, axes.n)));
+      if (hits.length !== 1) return;
+      const now = [...new Set(hits[0].members.map((m) => m.name))].sort();
+      first.inside![k] = now;
+      undo.push(() => { first.inside![k] = names; });
+    });
+  }
+  if (undo.length) model.revision++;
+  return () => {
+    for (const u of undo.reverse()) u();
+    if (undo.length) model.revision++;
+  };
 }
 
 /**
@@ -2617,7 +2799,7 @@ function remapBlends(model: Model, before: FeatureEntry, after: FeatureEntry, ma
  */
 function roundingAcross(model: Model, before: FeatureEntry, after: FeatureEntry, job: Rounding): Rounding | null {
   if (!before.twins.length) return null;
-  const twinIn = (f: FeatureEntry, l: string): string | undefined => f.twins.flat()[f.loops.flat().indexOf(l)];
+  const twinIn = (f: FeatureEntry, l: string): string | undefined => f.twins.flat()[f.loops.flat().indexOf(l)] ?? undefined;
   const legs: string[] = [];
   const map = new Map<string, string>();
   for (const l of job.legs) {
@@ -2707,34 +2889,6 @@ export function featureRegion(model: Model, f: FeatureEntry, all: Loop[] = findL
 }
 
 /**
- * Whether the loop at `inner` lies inside the loop at `outer` (and is not it):
- * a descendant in the containment tree, or else every member's midpoint inside
- * `outer`'s outline in its plane. The second, because the tree keeps only the
- * smallest container — a circle in a plate that a revolve's end face overlaps
- * has the end face for its parent, or nothing where their edges cross — and a
- * hole is inside its outline whatever else is drawn on the plane.
- */
-export function within(model: Model, all: Loop[], inner: number, outer: number): boolean {
-  if (inner === outer) return false;
-  if (depthBelow(all, inner, outer) > 0) return true;
-  if (!parallel(all[inner].plane.normal, all[outer].plane.normal)) return false;
-  return all[inner].members.every((m) =>
-    insideLoop(model, all[outer], pointAlong(model, m.name, m.span ? (m.span[0] + m.span[1]) / 2 : 0.5)));
-}
-
-/**
- * A loop named for a sentence: its one member (`c1`), or its first and last
- * as walked (`l1–l4`) — enough to find it on the drawing, short enough to
- * read in a refusal.
- */
-export function loopLabel(loop: readonly ProfileMember[]): string {
-  const names = loop.map(memberText);
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return names.join(",");
-  return `${names[0]}–${names[names.length - 1]}`;
-}
-
-/**
  * A feature's profile **found again**: its outline as the call found it, and
  * each recorded hole by its own members — never every loop inside the outline
  * (`featureRegion`). A recorded hole whose loop is gone is **dropped** — the
@@ -2785,28 +2939,6 @@ function planRegen(model: Model, f: FeatureEntry, profile: Profile): SweepPlan {
   } catch {
     return planSweep(model, profile); // the record's order no longer walks; the found one does
   }
-}
-
-/**
- * A found loop started and walked as the record's loop sharing members with it
- * was — from the first of those members, the same way round — so a rounded
- * corner reads `l1,a1,l2,l3,l4` where the record read `l1,l2,l3,l4`, rather
- * than wherever findLoops happened to begin. Order, not identity: the walk is
- * read off the joins either way.
- */
-function alignedTo(loop: ProfileMember[], old: ProfileMember[][]): ProfileMember[] {
-  const names = loop.map(memberName);
-  const ref = old.find((o) => o.some((m) => names.includes(memberName(m))));
-  if (!ref) return loop;
-  const order = ref.map(memberName).filter((n) => names.includes(n));
-  const start = names.indexOf(order[0]);
-  const forward = [...loop.slice(start), ...loop.slice(0, start)];
-  const back = [forward[0], ...forward.slice(1).reverse()];
-  const rising = (l: ProfileMember[]) => {
-    const at = order.map((n) => l.findIndex((m) => memberName(m) === n));
-    return at.filter((x, i) => i > 0 && x > at[i - 1]).length;
-  };
-  return rising(back) > rising(forward) ? back : forward;
 }
 
 /**
@@ -2884,9 +3016,11 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
   const aside = new Set((f.aside ?? []).filter((n) => model.entities.has(n)));
   const carried: string[] = [];
 
-  // The points this feature materialised that the profile still runs through,
-  // with their holds (every relation it owns but its dimension), in the
-  // record's order; then whatever crossing is new.
+  // The points an old expansion made of crossings that the profile still runs
+  // through, with their holds (every relation it owns but its dimension), in
+  // the record's order — none, once a feature is of today's expansion, whose
+  // profile has no such vertex, so a point an old expansion made goes with
+  // everything on it (`unmaterialise`).
   const wasVertex = new Set(f.loops.flat().flatMap((m) => (typeof m === "string" ? [] : [m.from, m.to])));
   const isVertex = new Set(plan.loops.flat().flatMap((m) => (typeof m === "string" ? [] : [m.from, m.to])));
   const still = new Set(f.owns.filter((n) => kindOf(n) === "point" && wasVertex.has(n) && isVertex.has(n)));
@@ -2896,10 +3030,10 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
   }
   materialise(model, plan, made);
   const real = (v: string) => plan.made.get(v) ?? v;
-  const loops = resolvedLoops(plan);
+  const loops = resolvedLoops(model, plan);
 
   const twinned = f.kind === "extrude" || f.twins.length > 0;
-  const twins: string[][] = [];
+  const twins: (string | null)[][] = [];
   const walls: string[] = [];
   const pairs: string[] = [];
   const framePairs: string[] = [];
@@ -3026,19 +3160,22 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
     // kept as it is, or re-pointed where it is a line — else a new one.
     const oldTwins = f.twins.flat();
     const old = f.loops.flat().map((m, i) => ({ text: memberText(m), name: memberName(m), twin: oldTwins[i], used: false }));
-    const matched = (m: ProfileMember): string | undefined => {
+    const matched = (m: ProfileMember): string | null | undefined => {
       const same = old.filter((o) => !o.used && o.name === memberName(m));
       const hit = same.find((o) => o.text === memberText(m)) ?? same[0];
       if (hit) hit.used = true;
       return hit?.twin;
     };
     walked.forEach((loop, i) => {
-      twins.push(loop.map((m, j) => {
+      twins.push(loop.map((m, j): string | null => {
         const e = model.entities.get(m.name)!;
         const was = matched(loops[i][j]);
-        const t = was === undefined ? undefined : model.entities.get(was);
+        // A portion running to a crossing has no twin member: whatever twin
+        // the record had there (an old expansion's, between points it made) goes.
+        if (!realEnds(model, m, real)) return null;
+        const t = was === undefined || was === null ? undefined : model.entities.get(was);
         if (t?.kind === "line" && e.kind === "line") {
-          const want = m.ends!.map((v) => twinOf(real(v)));
+          const want = m.ends!.map((v) => twinOf(real(v!)));
           // Re-pointed end by end; a twin wanted the other way round is made again.
           if (t.refs[0] === want[0] || t.refs[1] !== want[0]) {
             for (const k of [0, 1]) {
@@ -3050,7 +3187,7 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
             return made(t.name);
           }
         } else if (t?.kind === "arc" && (e.kind === "arc" || (e.kind === "circle" && m.part))) {
-          const [s, n] = m.ends!.map((v) => twinOf(real(v)));
+          const [s, n] = m.ends!.map((v) => twinOf(real(v!)));
           if (t.center === twinOf(e.center) && t.start === s && t.end === n) return made(t.name);
         } else if (t?.kind === "circle" && e.kind === "circle" && !m.part) {
           if (t.center === twinOf(e.center)) return made(t.name);
@@ -3065,7 +3202,8 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
           // The old twin while it still runs through the twins of its base's points, in order.
           if (t.points.length === e.points.length && t.points.every((p, k) => p === twinOf(real(e.points[k])))) return made(t.name);
         }
-        return made(twinMember(model, m, real, twinOf, normalFor));
+        const fresh = twinMember(model, m, real, twinOf, normalFor);
+        return fresh === null ? null : made(fresh);
       }));
     });
 
@@ -3080,11 +3218,13 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
       const walled = new Set<number | string>();
       for (const loop of walked) {
         for (const m of loop) {
-          if (m.from === null) continue;
+          if (m.from === null && m.to === null) continue;
           // Each member's start, then its end: in a closed loop the end is the
           // next member's start, so the order — and every name — is what it
           // was; an open chain's last vertex (`planOpen`) gets its wall too.
-          for (const v of [m.from, m.to!]) {
+          // A crossing is no vertex of the solid's: no wall line there.
+          for (const v of [m.from, m.to]) {
+            if (v === null || !isReal(model, real(v))) continue;
             const k = classKey(classOf, real(v));
             if (walled.has(k)) continue;
             walled.add(k);
@@ -3110,9 +3250,14 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
       carried.push(b, t);
     }
     pairs.push(...carried);
-    walked.forEach((loop, i) => loop.forEach((m, j) => { if (m.kind !== "line") pairs.push(m.name, twins[i][j]); }));
+    walked.forEach((loop, i) => loop.forEach((m, j) => { const t = twins[i][j]; if (m.kind !== "line" && t !== null) pairs.push(m.name, t); }));
     // An old lid frame's own point over a corner set aside is that corner's pair already.
     for (let i = 0; i + 1 < framePairs.length; i += 2) if (!carried.includes(framePairs[i])) pairs.push(framePairs[i], framePairs[i + 1]);
+    // No point on the outline to measure the depth from: a point of the person's curves, as the expansion does (`anchorPoint`).
+    if (f.kind === "extrude" && !chordPair(model, frame, pairs)) {
+      const a = anchorPoint(model, plan);
+      pairs.unshift(a, twinOf(a));
+    }
   } else {
     // A whole revolve: its new profile, each entity paired with itself, as `revolveBody` names it.
     pairs.push(...selfPairs(model, plan, real));
@@ -3126,7 +3271,7 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
   model.rebuildRelation(dimName, dim.op, args, () => rebuild(model, args));
   if (chordNow) seatTwins(model, dimName, chordNow);
 
-  const on = [...builtOn(plan), ...planeNames(model, frame), ...(f.kind === "revolve" ? planeNames(model, f.axis) : [])];
+  const on = [...builtOn(model, plan), ...planeNames(model, frame), ...(f.kind === "revolve" ? planeNames(model, f.axis) : [])];
   const names = [...new Set([...on, ...owns, ...aside])];
   if (f.kind === "extrude") {
     model.rewriteFeature(f.name, {
@@ -3171,7 +3316,63 @@ function rebuildBody(model: Model, f: FeatureEntry, plan: SweepPlan): { loops: P
     flagIfReference(model, b);
     flagIfReference(model, t);
   }
-  return { loops: resolvedLoops(plan), touched };
+  return { loops: resolvedLoops(model, plan), touched };
+}
+
+/**
+ * **A feature of an old file's expansion made today's** (docs/plans/
+ * cut-keeps-no-points.md): the points it made at its profile's crossings,
+ * their holds on the edges, their twins, the twin members between those twins
+ * and the walls at them taken away, and the record, its depth and its
+ * perpendicular rewritten on what is left — by the ordinary rebuild
+ * (`rebuildFeature`) over the same profile with every such vertex written as
+ * the crossing it is, so the diff is the rebuild's and the cascade takes
+ * what nothing names any more. Whatever the file's later entries had put on
+ * those points goes with them, and is said in the log: `dropped` keeps the
+ * names for persist.ts, which leaves out the entries that meant them.
+ */
+function unmaterialise(model: Model, name: string): void {
+  const f = model.featureOf(name);
+  const vertices = new Set(f.loops.flat().flatMap((m) => (typeof m === "string" ? [] : [m.from, m.to])));
+  const made = new Set(f.owns.filter((n) => model.entities.get(n)?.kind === "point" && vertices.has(n)));
+  // 9 and 10 stay what they are: a regeneration of such a feature still makes
+  // its frames as that build did, so the names come out as its file's later
+  // entries hold them. Only 11 said nothing but "made the crossings".
+  const settle = (g: FeatureEntry) => { if (g.expansion === 11) g.expansion = EXPANSION.extrude; };
+  if (!made.size) {
+    settle(f);
+    return;
+  }
+  const loops = f.loops.map((l) => l.map((m): ProfileMember =>
+    (typeof m === "string" ? m : { name: m.name, from: m.from !== null && made.has(m.from) ? null : m.from, to: m.to !== null && made.has(m.to) ? null : m.to })));
+  const before = [...model.entities.keys(), ...model.relations.keys(), ...model.features.keys(), ...model.blends.keys()];
+  rebuildFeature(model, f, planSweep(model, { frame: f.frame, loops }));
+  const after = new Set([...model.entities.keys(), ...model.relations.keys(), ...model.features.keys(), ...model.blends.keys()]);
+  const gone = before.filter((n) => !after.has(n));
+  if (gone.length) {
+    const set = dropped.get(model) ?? new Set<string>();
+    for (const n of gone) set.add(n);
+    dropped.set(model, set);
+  }
+  const g = model.features.get(name);
+  if (g) settle(g);
+}
+
+/** The names `unmaterialise` has taken out of each model, until persist.ts takes them (`takeDropped`). */
+const dropped = new WeakMap<Model, Set<string>>();
+
+/**
+ * What an old file's features have had taken away on their replay
+ * (`unmaterialise`) since the last call: the points made at crossings and
+ * everything on them. persist.ts asks after every step, so a later entry of
+ * the file that names one is left out and said, rather than failing the open
+ * or landing on something else.
+ */
+export function takeDropped(model: Model): string[] {
+  const set = dropped.get(model);
+  if (!set) return [];
+  dropped.delete(model);
+  return [...set];
 }
 
 /**
@@ -3607,36 +3808,44 @@ function checkFeatureName(model: Model, feature: unknown, op: string): asserts f
   const what = kind === null ? "is not a feature" : `is a ${kind}, not a feature`;
   throw new Error(`${JSON.stringify(feature)} ${what} — ${op} takes a feature's name, as ls() lists them (e1, e2, …)`);
 }
-
-// --- regions: faces combined by named operations ------------------------------
+// --- regions: inside these loops, outside those, combined by named operations ---
 
 /**
- * **A region is faces combined by named operations** (docs/plans/regions-as-
- * operations.md) — `rg1 = region("l1")`, then `subtract("rg1", "c1")`,
- * `add`, `intersect` — and nothing in it is negative. The owner: *"there
- * should be no such thing as a negative face. a face is just a face"*.
+ * **A region is "inside these loops, outside those"** (docs/plans/cut-keeps-
+ * no-points.md), **combined by named operations** (docs/plans/regions-as-
+ * operations.md) — `rg1 = region("l1")`, then `subtract("rg1", "c1")`, `add`,
+ * `intersect` — and nothing in it is negative. The owner: *"there should be
+ * no such thing as a negative face. a face is just a face"*; and, of the
+ * whole system, *"no assumptions about user intent"*.
  *
- * **A face is a loop's area**: everything inside the closed loop a member is
- * in, the loops drawn inside it included — a loop inside is drawn as a loop
- * and nothing more until an operation names it. Faces are found (loops.ts),
- * never stored. What the region keeps is its chain (`RegionEntry`), each
- * step's face named by a member and kept as the member names it was resolved
- * to, which is what it is found again by: the loop through the member, in the
- * region's plane, keeping the most of them.
+ * **What a region keeps is a signature** (`RegionStep.inside`/`outside`): of
+ * the drawing's closed loops in its plane when it was made — the loops
+ * found with nothing cut at a crossing (loops.ts, `closedLoops`), each a
+ * thing of the drawing with a name — which ones the pressed point, or the
+ * face named, was inside and which outside. So the owner's lens, pressed
+ * where a circle overlaps the plate's edge, is *inside c1 and inside l5–l8*;
+ * pull the circle onto the face and that is the whole disc, pull it clear
+ * and it is nothing, and the row says so. No cell, no count, no area and no
+ * point of the press's decides anything after the press (bug 88: the
+ * crossings a cut used to make points of, held on both curves, pinned the
+ * circle to the edge and tilted the owner's free box when he pulled the
+ * circle inward).
  *
- * **The algebra is of cells.** The faces of one plane nest (loops.ts's
- * containment tree) and never overlap otherwise — a crossing splits them — so
- * a face's area is its loop's *cell* (the inside less its children's) and the
- * cells of every loop inside it (`regionOf`). Subtract, add and intersect are
- * then set difference, union and intersection of cells: exact, nothing
- * sampled, and the area is the cells' areas summed (`cellsArea`).
+ * **A face is still a loop's area**: `region("l1")` is everything inside the
+ * closed loop `l1` is in, the loops drawn inside it included — a loop inside
+ * is drawn as a loop and nothing more until an operation names it. So a
+ * face's signature leaves out the loops nested inside its outline
+ * (`faceSignature`), and a later `subtract` names one of them.
  *
- * **What a feature takes** is the region's boundary: the loops whose cell is
- * in and whose parent's is not, or the other way round — which is exactly the
- * even-odd profile a feature has always been built from, outline first
- * (`regionBoundary`). Where two of those loops share an edge (a face added
- * beside the region), the shared pieces cancel and the rest are walked into
- * the merged outline (`mergedBoundary`).
+ * **The algebra is of cells** (regions.ts): the drawing's cells — the pieces
+ * `findLoops` cuts it into, crossings and all — each asked whether it lies
+ * inside each loop, read off the two walks where they run together. Subtract,
+ * add and intersect are then set difference, union and intersection of
+ * cells: exact, nothing sampled, and the area is the cells' areas summed.
+ *
+ * **What a feature takes** is the region's boundary (`regionBoundary`), the
+ * outline first, as the drawing stands — every time it is drawn or built
+ * (regions.ts, `featureOutline`), not only when it is made.
  */
 const REGION: ProfileWords & { pointed: (m: string, plane?: string, face?: string[]) => string } = {
   op: "region",
@@ -3659,11 +3868,6 @@ function checkCurve(model: Model, member: unknown, op: string): asserts member i
   if (model.isConstruction(member as string)) throw new Error(constructionBoundsNothing(member as string, op));
 }
 
-/** A face as a step keeps it: the names of the members it runs along, once each. */
-export function faceNames(loop: Loop): string[] {
-  return [...new Set(loop.members.map((m) => m.name))];
-}
-
 /** A journal's (or a typed call's) face: member names, the step's own member among them. */
 function givenFace(face: unknown, member: string, op: string): string[] {
   const names = Array.isArray(face) ? face.map((m) => (typeof m === "string" ? m : memberName(m as ProfileMember))) : null;
@@ -3674,52 +3878,11 @@ function givenFace(face: unknown, member: string, op: string): string[] {
   return [...new Set(names)];
 }
 
-/** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance. */
-function coplanarLoops(a: Loop, b: Loop): boolean {
-  if (!parallel(a.plane.normal, b.plane.normal)) return false;
-  const off = Math.abs(dot3(sub3(a.plane.origin, b.plane.origin), b.plane.normal));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(a.area)), Math.sqrt(Math.abs(b.area)));
-}
-
-/** The normal of a region's plane, or the refusal for a plane that has collapsed. */
-/**
- * The normal of the plane a face's members lie in **now**, from three of their
- * points that make the largest triangle — or null when they make none, or do
- * not lie in one plane. What a region's first face is looked for by once it
- * has turned off its frame (a free profile under a bidirectional extrude, docs/
- * plans/profiles-held.md): a loop through the member parallel to that, and never
- * one across it — a wall's loop shares the profile's edge too.
- */
-function faceNormalNow(model: Model, face: readonly ProfileMember[]): number[] | null {
-  const pts = [...new Set(face.flatMap((m) => {
-    const e = model.entities.get(memberName(m));
-    return e ? model.refsOf(e).filter((p) => model.entities.get(p)?.kind === "point") : [];
-  }))].map((p) => lift3(model.coords(p)));
-  let best: number[] | null = null, area = 1e-12;
-  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) for (let k = j + 1; k < pts.length; k++) {
-    const c = cross3(sub3(pts[j], pts[i]), sub3(pts[k], pts[i]));
-    const a = Math.hypot(...c);
-    if (a > area) { area = a; best = c.map((x) => x / a); }
-  }
-  if (!best) return null;
-  const size = Math.max(1, ...pts.map((p) => Math.hypot(...p)));
-  const n = best;
-  return pts.every((p) => Math.abs(dot3(sub3(p, pts[0]), n)) <= 1e-6 * size) ? n : null;
-}
-
-function regionNormal(model: Model, r: RegionEntry): number[] {
-  const axes = planeAxes(model, r.frame);
-  if (!axes) throw new Error(`"${r.frame}" has collapsed — ${r.name} has no plane for its faces to lie in`);
-  return axes.n;
-}
-
 /**
  * Where a face was pressed, in the region's plane — `[u, v]` of `planeAxes`
  * — from the world point, or null where the plane has collapsed. What a
- * `region` step journals and keeps (`RegionStep.at`): in the plane's own
- * coordinates so a face whose plane moves (a lid's, read through the body's
- * points) keeps its point, and so a replay, which runs on seeds, reads it
- * without asking where the plane stood.
+ * `region` step journals and keeps (`RegionStep.at`): the person's act, kept
+ * for the record in the plane's own coordinates.
  */
 function pressedIn(model: Model, frame: string, world: readonly number[]): number[] | null {
   const axes = planeAxes(model, frame);
@@ -3729,424 +3892,81 @@ function pressedIn(model: Model, frame: string, world: readonly number[]): numbe
 }
 
 /**
- * A step's pressed point back in the world, as the region's plane now stands
- * — or null where the plane has collapsed or the step has none. On the
- * plane's own sheet: the region's frame may be a plane the face is only
- * *parallel* to (a lid over `origin`), and the face may since have moved along
- * its normal (the depth set deeper), so the caller drops the point onto the
- * loop it asks about (`loopHolding`'s `onto`).
- */
-function pressedWorld(model: Model, r: RegionEntry, step: RegionStep): number[] | null {
-  if (!step.at) return null;
-  const axes = planeAxes(model, r.frame);
-  if (!axes) return null;
-  return axes.origin.map((o, i) => o + step.at![0] * axes.u[i] + step.at![1] * axes.v[i]);
-}
-
-/**
  * Of the loops `mine` of `all`, the innermost holding `world` — or null when
  * none does. The press's own reading of a face (loops.ts's `loopAround`): the
- * smallest loop round the finger. With `onto`, the point is first dropped onto
- * each loop's plane along its normal — for a point kept in a plane the face
- * is parallel to, among loops that are all parallel to it (`faceLoop`); a
- * point typed is asked of as it stands.
+ * smallest loop round the finger.
  */
-function loopHolding(model: Model, all: Loop[], mine: readonly number[], world: readonly number[], onto = false): number | null {
+function loopHolding(model: Model, all: Loop[], mine: readonly number[], world: readonly number[]): number | null {
   let best: number | null = null;
   for (const i of mine) {
-    let p = [...world];
-    if (onto) {
-      const { origin, normal } = all[i].plane;
-      const off = dot3(sub3(lift3(p), origin), normal);
-      p = lift3(p).map((c, k) => c - off * normal[k]);
-    }
-    if (!insideLoop(model, all[i], p)) continue;
+    if (!insideLoop(model, all[i], [...world])) continue;
     if (best === null || Math.abs(all[i].area) < Math.abs(all[best].area)) best = i;
   }
   return best;
 }
 
-/**
- * The loop of `all` a step's face is now: the loops through its member,
- * parallel to the region's plane (and in the plane of its first face, once
- * there is one), and of those **the one holding the point the face was
- * pressed at**, where the step remembers one (`RegionStep.at`) and a loop
- * still holds it; else the one keeping the most of the face as it was
- * resolved. Null when there is none — the face is gone. A tie refuses: the
- * region cannot tell which is its face.
- *
- * The point first (docs/plans/pull-and-press.md, bug 87): the count takes a
- * member cut into two portions twice, so the lid minus the owner's lens
- * (`l5, l6, c1, l6, l7, l8`) kept three of `["l6", "c1"]` where the lens
- * (`l6, c1`) kept two, and the region a Cut press made on the lens was the
- * plate around it. The person pressed inside the lens; that is the fact, and
- * an area or a count is a guess at it.
- */
-function faceLoop(model: Model, all: Loop[], n: number[], r: RegionEntry, step: RegionStep, base: Loop | null): number | null {
-  const mine = all.map((_, i) => i).filter((i) => parallel(all[i].plane.normal, n)
-    && all[i].members.some((m) => m.name === step.member) && (base === null || coplanarLoops(all[i], base)));
-  if (mine.length <= 1) return mine[0] ?? null;
-  const at = pressedWorld(model, r, step);
-  if (at) {
-    const held = loopHolding(model, all, mine, at, true);
-    if (held !== null) return held;
-  }
-  const was = new Set(step.face.map(memberName));
-  const kept = (i: number) => all[i].members.filter((m) => was.has(m.name)).length;
-  const most = Math.max(...mine.map(kept));
-  const best = mine.filter((i) => kept(i) === most);
-  if (best.length > 1) {
-    throw new Error(`${r.name}'s face ${loopLabel(step.face)} is in ${best.length} loops that keep as much of it — `
-      + `${best.map((i) => describeLoop(all[i], all)).join("; ")} — and ${r.name} cannot tell which is its face now`);
-  }
-  return best[0];
-}
-
-/**
- * A region as the drawing stands: where each step's face is (null for one
- * gone), how the faces it names nest, and the cells it covers.
- *
- * **Only the faces a region names are its cells.** A face's cell is its inside
- * less the faces named inside it — a loop drawn inside that no step names is
- * part of the cell, which is what "nothing more until an operation names it"
- * means — and the nesting is asked of the geometry (`within`), not only
- * findLoops's containment tree, which keeps one smallest container and so
- * hands a circle in a plate to a revolve's end face overlapping it (the
- * explicit-regions fixture has one).
- */
-export interface RegionValue {
-  all: Loop[];
-  faces: (number | null)[];
-  /** Each named face's smallest named container, or null for an outermost one. */
-  parent: Map<number, number | null>;
-  cells: Set<number>;
-}
-
-/** `cells` combined with a face's `area` by a step's operation. */
-export function combineCells(op: RegionOp, cells: ReadonlySet<number>, area: ReadonlySet<number>): Set<number> {
-  if (op === "region") return new Set(area);
-  if (op === "add") return new Set([...cells, ...area]);
-  if (op === "subtract") return new Set([...cells].filter((c) => !area.has(c)));
-  return new Set([...cells].filter((c) => area.has(c)));
-}
-
-/** How a set of faces nest: each one's smallest container among them. */
-export function faceTree(model: Model, all: Loop[], nodes: readonly number[]): Map<number, number | null> {
-  const parent = new Map<number, number | null>();
-  for (const i of nodes) {
-    const around = nodes.filter((j) => j !== i && within(model, all, i, j));
-    around.sort((a, b) => Math.abs(all[a].area) - Math.abs(all[b].area) || a - b);
-    parent.set(i, around[0] ?? null);
-  }
-  return parent;
-}
-
-/** How many faces of a tree down from `outer` the face `inner` is — 0 when it is not inside it. */
-export function treeDepth(parent: ReadonlyMap<number, number | null>, inner: number, outer: number): number {
-  let d = 0;
-  for (let p: number | null = inner; p !== null; p = parent.get(p) ?? null, d++) if (p === outer) return d;
-  return 0;
-}
-
-/** A face's area as cells: itself and every named face inside it. */
-function areaCells(parent: ReadonlyMap<number, number | null>, face: number): Set<number> {
-  return new Set([...parent.keys()].filter((i) => i === face || treeDepth(parent, i, face) > 0));
-}
-
-/** A chain's faces folded by their operations, the nesting asked of the geometry. */
-function foldFaces(model: Model, all: Loop[], ops: readonly RegionOp[], faces: readonly (number | null)[]):
-    { parent: Map<number, number | null>; cells: Set<number> } {
-  const nodes = [...new Set(faces.filter((f): f is number => f !== null))];
-  const parent = faceTree(model, all, nodes);
-  let cells = new Set<number>();
-  faces.forEach((f, k) => { if (f !== null) cells = combineCells(ops[k], cells, areaCells(parent, f)); });
-  return { parent, cells };
-}
-
-/**
- * Evaluates a region's chain against the drawing as it stands — `steps` in
- * place of its own when a caller asks what the region would be without some.
- * The first face gone is a refusal by name, as a feature's outline gone is; a
- * later face gone does nothing until it is back.
- */
-export function regionValue(model: Model, name: string, all: Loop[] = findLoops(model),
-                            steps?: readonly RegionStep[]): RegionValue {
-  const r = model.regionEntry(name);
-  const chain = steps ?? r.steps;
-  // The first face is found wherever it now lies — a free profile may have
-  // turned off the frame it was found on, both ways (docs/plans/profiles-held.md)
-  // — and the later faces in its plane.
-  const turned = faceNormalNow(model, chain[0].face);
-  const first = faceLoop(model, all, regionNormal(model, r), r, chain[0], null) ?? (turned ? faceLoop(model, all, turned, r, chain[0], null) : null);
-  if (first === null) {
-    throw new Error(`${r.name}'s first face ${loopLabel(chain[0].face)} is gone — "${chain[0].member}" is in no closed loop `
-      + `parallel to ${r.frame} now. Close the loop again, or del("${r.name}")`);
-  }
-  const base = first;
-  const n = all[base].plane.normal;
-  const faces: (number | null)[] = [base, ...chain.slice(1).map((step) => faceLoop(model, all, n, r, step, all[base]))];
-  return { all, faces, ...foldFaces(model, all, chain.map((s) => s.op), faces) };
-}
-
-/** The value a region would have with one more step, its face at `at`. */
-function withStep(model: Model, r: string, v: RegionValue, op: RegionOp, at: number): RegionValue {
-  const faces = [...v.faces, at];
-  const ops = [...model.regionEntry(r).steps.map((s) => s.op), op];
-  return { all: v.all, faces, ...foldFaces(model, v.all, ops, faces) };
-}
-
-/** The area of a region's cells: each face's area less the named faces just inside it. */
-export function cellsArea(v: Pick<RegionValue, "all" | "parent" | "cells">): number {
-  let a = 0;
-  for (const c of v.cells) {
-    a += Math.abs(v.all[c].area);
-    for (const [k, p] of v.parent) if (p === c) a -= Math.abs(v.all[k].area);
-  }
-  return a;
-}
-
-/** A region's area, as the drawing stands. */
-export function regionArea(model: Model, name: string): number {
-  return cellsArea(regionValue(model, name));
-}
-
-/**
- * Whether a world point is in a region — **the innermost loop of the drawing
- * that holds the point decides**, and it must be one of the region's cells.
- * What a click inside asks of a region.
- *
- * Innermost of *every* loop in the region's plane, not only of the region's
- * own faces: a circle drawn inside a plate's sketch after the plate was made
- * is a loop of its own inside the region's face and no face of the region,
- * and a tap inside that circle means the circle. Judged among the region's
- * faces alone, the region held the tap, the Cut tool took the whole plate's
- * region, and the cut removed the whole plate — which the kernel refused, so
- * the body stood unchanged and "extrude cut doesn't work" (the owner,
- * 2026-11-23, browser-only bug 81; the plate extruded downward, the circle
- * on its sketch plane).
- */
-export function regionHolds(model: Model, v: RegionValue, world: number[]): boolean {
-  let best: number | null = null;
-  for (let i = 0; i < v.all.length; i++) {
-    if (!insideLoop(model, v.all[i], world)) continue;
-    if (best === null || Math.abs(v.all[i].area) < Math.abs(v.all[best].area)) best = i;
-  }
-  return best !== null && v.cells.has(best);
-}
-
-/** What the notes say of a region's faces that are gone: each does nothing until its loop is back. */
-function goneFaces(model: Model, name: string, v: RegionValue): string[] {
-  const r = model.regionEntry(name);
-  return r.steps.flatMap((s, k) => (v.faces[k] === null ? [`${name}: ${loopLabel(s.face)} is gone, so its ${s.op} does nothing now`] : []));
-}
-
-/**
- * The loops a region's profile is made of — `all` with any merged outline
- * appended, and the indices into it, the outline first — or the refusal that
- * says why no feature can stand on it: empty, or more than one piece.
- */
-export function regionBoundary(model: Model, name: string, v: RegionValue): { all: Loop[]; loops: number[] } {
-  const { all, cells, parent } = v;
-  if (!cells.size) throw new Error(`${name} is empty — its operations leave no area`);
-  const up = (i: number) => parent.get(i) ?? null;
-  const inB = (i: number) => cells.has(i) !== (up(i) !== null && cells.has(up(i)!));
-  const B = [...parent.keys()].filter(inB).sort((a, b) => a - b);
-  const counts = new Map<string, number>();
-  for (const i of B) for (const nm of faceNames(all[i])) counts.set(nm, (counts.get(nm) ?? 0) + 1);
-  const shared = [...counts.values()].some((k) => k > 1);
-  const above = (i: number) => {
-    for (let p = up(i); p !== null; p = up(p)) if (B.includes(p)) return true;
-    return false;
-  };
-  const tops = B.filter((i) => !above(i));
-  if (!shared && tops.length === 1) return { all, loops: [tops[0], ...B.filter((i) => i !== tops[0])] };
-  const pieces = shared ? mergedBoundary(model, all, B, cells) : B.map((i) => ({ loop: all[i], outer: !above(i) }));
-  const outers = pieces.filter((m) => m.outer);
-  if (outers.length !== 1) {
-    const said = outers.map((m) => loopLabel(m.loop.members.map((x) => x.name))).join("; ");
-    throw new Error(`${name} is ${outers.length} separate pieces — ${said}. A feature stands on one outline and the loops `
-      + "inside it: make a region of each piece, or add the face that joins them");
-  }
-  const ext = [...all];
-  const at = (l: Loop) => {
-    const i = all.indexOf(l);
-    if (i >= 0) return i;
-    ext.push(l);
-    return ext.length - 1;
-  };
-  return { all: ext, loops: [at(outers[0].loop), ...pieces.filter((m) => !m.outer).map((m) => at(m.loop))] };
-}
-
-/**
- * The boundary of cells whose loops share edges: every boundary loop's pieces,
- * cut at every vertex any of them has, each walked the way its cell's inside
- * is on its left (a hole's loop backwards) — and a piece walked both ways is
- * an edge between two cells of the region, inside it, and cancels. What is
- * left is walked vertex to vertex into closed loops; counter-clockwise ones
- * are outlines, clockwise ones holes. Each is a `Loop` like findLoops's, its
- * members as long as the walk lets them be, so a profile is made of it as of
- * any other.
- */
-function mergedBoundary(model: Model, all: Loop[], B: number[], cells: ReadonlySet<number>): { loop: Loop; outer: boolean }[] {
-  const plane = all[B[0]].plane;
-  const closed = (name: string) => {
-    const e = model.entities.get(name);
-    return !!e && isClosedEntity(e);
-  };
-  const TOL = 1e-7;
-  const norm = (name: string, t: number) => (closed(name) ? ((t % 1) + 1) % 1 : t);
-  const near = (name: string, a: number, b: number) => {
-    const d = Math.abs(norm(name, a) - norm(name, b));
-    return d < TOL || (closed(name) && Math.abs(d - 1) < TOL);
-  };
-  // Every vertex along each entity, by its parameter.
-  const marks = new Map<string, { t: number; v: string }[]>();
-  const mark = (name: string, t: number, v: string | null) => {
-    if (v === null) return;
-    const list = marks.get(name) ?? [];
-    if (!list.some((x) => near(name, x.t, t))) list.push({ t: norm(name, t), v });
-    marks.set(name, list);
-  };
-  for (const i of B) {
-    for (const m of all[i].members) {
-      const [a, b] = m.span ?? [0, 1];
-      const [start, end] = m.reversed ? [m.to, m.from] : [m.from, m.to];
-      mark(m.name, a, start);
-      mark(m.name, b, end);
-    }
-  }
-  const vertexAt = (name: string, t: number): string | null => (marks.get(name) ?? []).find((x) => near(name, x.t, t))?.v ?? null;
-  // Cut into atomic pieces, and count each piece's walks.
-  interface Piece { name: string; t0: number; t1: number; v0: string | null; v1: string | null; n: number }
-  const pieces = new Map<string, Piece>();
-  for (const i of B) {
-    const o = cells.has(i) ? 1 : -1;
-    for (const m of all[i].members) {
-      let [a, b] = m.span ?? [0, 1];
-      const own = marks.get(m.name) ?? [];
-      // A whole circle another loop cuts starts at a cut, so its pieces have vertices.
-      if (m.span === null && closed(m.name) && own.length) [a, b] = [own[0].t, own[0].t + 1];
-      const dir = (m.reversed ? -1 : 1) * o;
-      const cuts = own.flatMap((x) => (closed(m.name) ? [x.t - 1, x.t, x.t + 1] : [x.t]))
-        .filter((t) => t > a + TOL && t < b - TOL).sort((x, y) => x - y);
-      const ts = [a, ...cuts, b];
-      for (let k = 0; k + 1 < ts.length; k++) {
-        const key = `${m.name}@${norm(m.name, ts[k]).toFixed(6)}`;
-        const p = pieces.get(key) ?? { name: m.name, t0: ts[k], t1: ts[k + 1], v0: vertexAt(m.name, ts[k]), v1: vertexAt(m.name, ts[k + 1]), n: 0 };
-        p.n += dir;
-        pieces.set(key, p);
-      }
-    }
-  }
-  // What is left, walked: from its start vertex to its end the way its count says.
-  interface Walk { name: string; t0: number; t1: number; dir: 1 | -1; from: string | null; to: string | null }
-  const left: Walk[] = [...pieces.values()].filter((p) => p.n !== 0).map((p): Walk => (p.n > 0
-    ? { name: p.name, t0: p.t0, t1: p.t1, dir: 1, from: p.v0, to: p.v1 }
-    : { name: p.name, t0: p.t0, t1: p.t1, dir: -1, from: p.v1, to: p.v0 }));
-  const used = new Set<number>();
-  const cycles: Walk[][] = [];
-  for (let s = 0; s < left.length; s++) {
-    if (used.has(s)) continue;
-    used.add(s);
-    const cycle = [left[s]];
-    if (left[s].from === null) { cycles.push(cycle); continue; } // a whole circle
-    let at = left[s].to;
-    while (at !== left[s].from) {
-      const next = left.findIndex((w, k) => !used.has(k) && w.from === at);
-      if (next < 0) throw new Error("a region's merged outline does not close — its faces meet where no vertex joins them");
-      used.add(next);
-      cycle.push(left[next]);
-      at = left[next].to;
-    }
-    cycles.push(cycle);
-  }
-  // Consecutive pieces of one entity walked one way are one member.
-  const follows = (prev: Walk, w: Walk) => prev.name === w.name && prev.dir === w.dir
-    && (w.dir > 0 ? near(w.name, prev.t1, w.t0) : near(w.name, prev.t0, w.t1));
-  const join = (prev: Walk, w: Walk) => {
-    if (w.dir > 0) prev.t1 += w.t1 - w.t0;
-    else prev.t0 -= w.t1 - w.t0;
-    prev.to = w.to;
-  };
-  return cycles.map((cycle) => {
-    const runs: Walk[] = [];
-    for (const w of cycle) {
-      const prev = runs.at(-1);
-      if (prev && follows(prev, w)) join(prev, w);
-      else runs.push({ ...w });
-    }
-    if (runs.length > 1 && follows(runs.at(-1)!, runs[0])) {
-      const last = runs.pop()!;
-      join(last, runs[0]);
-      last.to = runs[0].to;
-      runs[0] = last;
-    }
-    const members: LoopMember[] = runs.map((w) => {
-      let [t0, t1] = [w.t0, w.t1];
-      if (t0 < 0) [t0, t1] = [t0 + 1, t1 + 1];
-      const whole = w.from === null || (closed(w.name) ? Math.abs(t1 - t0 - 1) < TOL : Math.abs(t0) < TOL && Math.abs(t1 - 1) < TOL);
-      if (whole && closed(w.name)) return { name: w.name, reversed: w.dir < 0, from: null, to: null, span: null };
-      return { name: w.name, reversed: w.dir < 0, from: w.from, to: w.to, span: whole ? null : [t0, t1] };
-    });
-    // Signed area about the plane's normal, from points along the walk.
-    const pts: number[][] = [];
-    for (const m of members) {
-      const [a, b] = m.span ?? [0, 1];
-      const k = 24;
-      for (let j = 0; j < k; j++) {
-        const t = m.reversed ? b - ((b - a) * j) / k : a + ((b - a) * j) / k;
-        const d = sub3(lift3(pointAlong(model, m.name, t)), plane.origin);
-        pts.push([dot3(d, plane.u), dot3(d, plane.v)]);
-      }
-    }
-    let area = 0;
-    for (let j = 0; j < pts.length; j++) {
-      const [x0, y0] = pts[j], [x1, y1] = pts[(j + 1) % pts.length];
-      area += x0 * y1 - x1 * y0;
-    }
-    area /= 2;
-    return { loop: { members, plane, area, parent: null, children: [] }, outer: area > 0 };
-  });
+/** Whether a closed loop lies on the plane of a region as it stands. */
+function onSheet(loop: Loop, plane: { origin: number[]; normal: number[] }): boolean {
+  if (!parallel(loop.plane.normal, plane.normal)) return false;
+  const off = Math.abs(dot3(sub3(loop.plane.origin, plane.origin), plane.normal));
+  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
 }
 
 /**
  * The profile a feature on region `name` is built from, as the drawing stands
  * — its boundary (`regionBoundary`), resolved as a found region is
- * (`profileOfLoops`), along `frame` or the region's own. A face gone is said
- * in `notes`.
+ * (`profileOfLoops`), along `frame` or the region's own. A loop a later step
+ * named that is gone is said in `notes`; a region empty as the drawing stands
+ * is refused, since there is nothing to stand a feature on.
  */
 export function regionProfile(model: Model, name: string, frame?: string | null, notes: string[] = []): Profile {
   const v = regionValue(model, name);
   const b = regionBoundary(model, name, v);
   const profile = profileOfLoops(model, b.all, b.loops, frame ?? model.regionEntry(name).frame);
-  notes.push(...goneFaces(model, name, v));
+  notes.push(...goneLoops(model, name, v));
   return profile;
 }
 
-/** A region as its organiser row and `ls()` write it: `rg1 = l1–l4 − c1 − c3`. */
-export function regionText(model: Model, name: string): string {
+/** What the notes say of a region's later steps whose loops are gone: each does nothing until its loop is back. */
+function goneLoops(model: Model, name: string, v: RegionValue): string[] {
   const r = model.regionEntry(name);
-  return `${name} = ${r.steps.map((s, k) => (k === 0 ? "" : `${REGION_SYMBOL[s.op]} `) + loopLabel(s.face)).join(" ")}`;
+  return r.steps.flatMap((s, k) => (k > 0 && v.loops[k] === null ? [`${name}: ${loopLabel(s.face)} is gone, so its ${s.op} does nothing now`] : []));
 }
 
 /**
- * The region a world point is in — the latest made whose cells hold the loop
- * around the point — or null. What a feature tool asks of a click: inside a
- * region, the click takes the region; anywhere else, the face. A hidden
- * region is not on screen to be clicked, and one that cannot be found as the
- * drawing stands holds nothing.
+ * A region as its organiser row and `ls()` write it — its signature, then its
+ * steps: `rg1 = l1–l4 − c1`; the owner's lens `rg2 = c1 ∩ l5–l8`; the plate
+ * round it `rg3 = l5–l8 − c1`. A region empty as the drawing stands says so,
+ * in words, since a feature on it cuts nothing then.
  */
-export function regionAtPoint(model: Model, world: number[], all: Loop[] = findLoops(model)): string | null {
-  if (!model.regions.size) return null;
-  for (const name of [...model.regions.keys()].reverse()) {
-    if (model.hidden.has(name)) continue;
-    try {
-      if (regionHolds(model, regionValue(model, name, all), world)) return name;
-    } catch {
-      // a region whose first face is gone holds nothing
-    }
+export function regionText(model: Model, name: string): string {
+  const r = model.regionEntry(name);
+  const [first, ...rest] = r.steps;
+  // Each loop of the signature as the drawing walks it (`l1–l4`), where it
+  // still has it; by its sorted names where it does not.
+  let closed: Loop[] = [];
+  try {
+    closed = closedLoopsOf(model);
+  } catch {
+    // no drawing to walk: the names will do
   }
-  return null;
+  const label = (names: readonly string[]) => {
+    const l = findNamed(model, closed, names);
+    return l.length === 1 ? loopLabel(faceNames(l[0])) : signatureLabel(names);
+  };
+  // Each open curve across the face with the side the face is on: `left of l5`, `inside a1's circle`.
+  const sideOf = ([c, s]: [string, RegionSide]) => (s === "left" || s === "right" ? `${s} of ${c}` : `${s === "in" ? "inside" : "outside"} ${c}'s circle`);
+  const head = first.inside?.length
+    ? first.inside.map(label).join(" ∩ ") + (first.outside ?? []).map((l) => ` − ${label(l)}`).join("") + (first.sides ?? []).map((p) => `, ${sideOf(p)}`).join("")
+    : loopLabel(first.face);
+  const steps = rest.map((s) => ` ${REGION_SYMBOL[s.op]} ${loopLabel(s.face)}`).join("");
+  let state = "";
+  try {
+    if (!regionValue(model, name).cells.size) state = " — empty as the drawing stands";
+  } catch {
+    // a loop gone, or a signature not yet read: the row says the chain, and the feature's row says why it is not built
+  }
+  return `${name} = ${head}${steps}${state}`;
 }
 
 /**
@@ -4173,25 +3993,45 @@ export function faceNaming(model: Model, all: Loop[], index: number, toward?: nu
 }
 
 /**
- * The shortest typed step — `subtract("rg1", "c1")` — that names the face at
- * `index` of `all` for region `r`: a member that finds that very loop, or the
- * face resolved beside its first member where none does alone. What the
- * region tool types; the step's own refusals are asked separately.
+ * The closed loops of the drawing through `member` on region `r`'s plane —
+ * what a later step names — or the refusals: none, or none in the plane.
+ */
+function stepLoops(model: Model, r: string, v: RegionValue, member: string): Loop[] {
+  const mine = v.closed.filter((l) => l.members.some((m) => m.name === member));
+  if (!mine.length) {
+    throw new Error(`"${member}" is in no closed loop — loops() lists the loops there are. A loop's ends join only at a `
+      + "shared point or a coin (never by touching), and lie in one plane; a crossing joins nothing");
+  }
+  const level = mine.filter((l) => onSheet(l, v.plane));
+  if (!level.length) {
+    throw new Error(`"${member}"'s loop is not in ${r}'s plane — a region's loops lie in one plane: draw it there, `
+      + "or make a region of it on its own");
+  }
+  return level;
+}
+
+/**
+ * The shortest typed step — `subtract("rg1", "c1")` — that names the closed
+ * loop at `index` of `all` for region `r`: a member in that loop alone, or the
+ * loop's names beside its first member where none is. What the region tool
+ * types; the step's own refusals are asked separately.
  */
 export function regionStepNaming(model: Model, op: Exclude<RegionOp, "region">, r: string, all: Loop[], index: number):
     { member: string; face: string[] | null } {
-  const entry = model.regionEntry(r);
-  const n = regionNormal(model, entry);
   const v = regionValue(model, r, all);
-  const base = all[v.faces[0]!];
   const names = faceNames(all[index]);
+  const closed = v.closed.filter((l) => onSheet(l, v.plane));
   for (const m of names) {
-    const level = all.map((_, i) => i).filter((i) => all[i].members.some((x) => x.name === m)
-      && parallel(all[i].plane.normal, n) && coplanarLoops(all[i], base));
-    if (level.length === 1 && level[0] === index) return { member: m, face: null };
+    const level = closed.filter((l) => l.members.some((x) => x.name === m));
+    if (level.length === 1) return { member: m, face: null };
   }
   void op;
-  return { member: names[0], face: names };
+  // The closed loop the cell lies in, named outright: the cell's own members
+  // are portions of several loops' when a crossing cut it, so the loop is the
+  // smallest one the cell is inside, and its names are typed.
+  const around = closed.filter((l) => cellInside(model, all[index], l)).sort((a, b) => Math.abs(a.area) - Math.abs(b.area));
+  const face = around.length ? [...new Set(around[0].members.map((m) => m.name))] : names;
+  return { member: face.includes(names[0]) ? names[0] : face[0], face };
 }
 
 /**
@@ -4203,35 +4043,37 @@ export function regionStepNaming(model: Model, op: Exclude<RegionOp, "region">, 
  * lies in `frame`'s plane, or the plane that orients the loop
  * (`orientingPlane`).
  *
- * Journalled with the face resolved — `region("l1", "f1", ["l1", "l2", "l3",
- * "l4"])` — which a replay is handed and finds nothing from. An operation: it
- * makes structure (a region is a named thing), so it is here and never a
- * relation.
- *
- * **A region made by a press remembers where it was pressed**
- * (docs/plans/pull-and-press.md, bug 87): `at`, a world point inside the face
- * — what the region tool and a feature tool's press hand over — settles which
- * loop is meant where the member is in several (the innermost holding it, as
- * the press read it), and is journalled in the plane's own coordinates,
- * `region("l6", "origin", ["l6", "c1"], [36, 0])`, for `faceLoop` to prefer
- * ever after. Typed with the face and no point, several loops are still told
- * apart by how many of the face's names they keep, as before — and `notes`
- * says which was taken and that a point would settle it.
+ * **What is kept is the signature** (docs/plans/cut-keeps-no-points.md): the
+ * face's cell, found as the drawing stands, read against the drawing's closed
+ * loops — inside these, outside those (`faceSignature`) — and journalled with
+ * the face: `region("l6", "origin", ["l6", "c1"], [36, 0], { inside: [["c1"],
+ * ["l5", "l6", "l7", "l8"]], outside: [] })`. A replay is handed it and
+ * finds nothing. A press (`at`, a world point inside the face; what the
+ * region tool and a feature tool's press hand over) settles which cell is
+ * meant where the member is in several — the innermost holding it — and is
+ * kept in the plane's own coordinates for the record. Typed with the face and
+ * no point, several cells are told apart by how many of the face's names they
+ * keep, as before, and `notes` says which was taken and that a point would
+ * settle it.
  */
-export function region(model: Model, member: string, frame?: string | null, face?: unknown, at?: unknown, notes: string[] = []): string {
+export function region(model: Model, member: string, frame?: string | null, face?: unknown, at?: unknown, signature?: unknown,
+                       notes: string[] = []): string {
   if (typeof member === "string") member = standsFor(model, member);
   checkCurve(model, member, "region");
   if (frame != null) model.planeKind(frame);
-  let plane: string, names: string[], pressed: number[] | undefined;
+  let plane: string, names: string[], pressed: number[] | undefined, sig: Signature | undefined;
   if (face != null && !model.journalling) {
     if (typeof frame !== "string") throw new Error("a region given its face needs the plane it lies in");
     plane = frame;
     names = givenFace(face, member, "region");
-    // A replay: the point as journalled, in the plane's coordinates.
+    // A replay: the point as journalled, in the plane's coordinates, and the
+    // signature as journalled — or none, from a file older than 26, which
+    // persist.ts reads once the saved drawing is back.
     pressed = at == null ? undefined : givenPlanePoint(at);
+    sig = signature == null ? undefined : givenSignature(signature);
   } else {
     const world = at == null ? null : givenWorldPoint(model, at);
-    const all = findLoops(model);
+    const all = cellsOf(model);
     let mine = loopsWith(model, all, member, frame ?? null);
     let counted = false;
     if (mine.length > 1 && world) {
@@ -4262,14 +4104,23 @@ export function region(model: Model, member: string, frame?: string | null, face
     plane = frame ?? orientingPlane(model, all[mine[0]]);
     names = faceNames(all[mine[0]]);
     pressed = world ? pressedIn(model, plane, world) ?? undefined : undefined;
+    const n = planeAxes(model, plane)?.n ?? all[mine[0]].plane.normal;
+    sig = faceSignature(model, closedLoopsOf(model), all[mine[0]], n);
+    if (!sig.inside.length) {
+      throw new Error(`"${member}"'s face is inside no closed loop of the drawing — a region is inside the loops it is pressed in, `
+        + "and a face bounded only by crossings is inside none. Hold the edges that make it (a line from edge to edge is held at both ends)");
+    }
+    const others = alike(model, all, closedLoopsOf(model), mine[0], sig, n);
+    if (others.length) throw new Error(alikeRefusal(model, all, mine[0], others));
     if (counted) {
       const typed = givenFace(face, member, "region");
       notes.push(`the face ${loopLabel(typed)} is in several loops; taken: the ${describeLoop(all[mine[0]], all)}, `
         + `which keeps most of its names. A point inside the face would settle it: ${REGION.pointed(member, plane, typed)}`);
     }
   }
-  return model.asOperation("region", () => (pressed ? [member, plane, names, pressed] : [member, plane, names]),
-    () => model.addRegion(plane, { op: "region", member, face: names, ...(pressed ? { at: pressed } : {}) }).name);
+  const step: RegionStep = { op: "region", member, face: names, ...(pressed ? { at: pressed } : {}), ...(sig ?? {}) };
+  return model.asOperation("region", () => [member, plane, names, pressed ?? null, ...(sig ? [sig] : [])],
+    () => model.addRegion(plane, step).name);
 }
 
 /** A region step's journalled point: two finite numbers in the region's plane. */
@@ -4288,23 +4139,37 @@ function givenWorldPoint(model: Model, at: unknown): number[] {
   return [...at] as number[];
 }
 
+/** A journal's signature, checked for shape and copied: `{ inside: [[names…]…], outside: [[names…]…] }`. */
+function givenSignature(sig: unknown): Signature {
+  const list = (v: unknown): v is string[][] => Array.isArray(v) && v.every((l) => Array.isArray(l) && l.length > 0 && l.every((n) => typeof n === "string"));
+  const SIDES = ["left", "right", "in", "out"];
+  const sides = (v: unknown): v is [string, RegionSide][] => Array.isArray(v)
+    && v.every((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string" && SIDES.includes(p[1]));
+  const s = sig as { inside?: unknown; outside?: unknown; sides?: unknown } | null;
+  if (!s || typeof s !== "object" || !list(s.inside) || !list(s.outside) || (s.sides !== undefined && !sides(s.sides))) {
+    throw new Error("a region's signature is { inside: [[…names]], outside: [[…names]], sides?: [[name, left|right|in|out]] } — "
+      + "the closed loops its face lies inside and outside of, and the side of each line or arc across it");
+  }
+  return { inside: s.inside.map((l) => [...l]), outside: s.outside.map((l) => [...l]), ...(s.sides?.length ? { sides: s.sides.map(([a, b]) => [a, b] as [string, RegionSide]) } : {}) };
+}
+
 /**
- * **Subtracts a face from a region** — `subtract("rg1", "c1")`: the cells of
- * the face `c1` bounds taken out of `rg1`'s — and regenerates every feature
- * standing on `rg1`. Returns the region's name. Refused, before anything
- * changes, where it would take nothing away, leave nothing, or leave a
- * feature on the region with no single outline to stand on.
+ * **Subtracts a loop from a region** — `subtract("rg1", "c1")`: everything
+ * inside the closed loop `c1` is in taken out of `rg1` — and regenerates every
+ * feature standing on `rg1`. Returns the region's name. Refused, before
+ * anything changes, where it would take nothing away, leave nothing, or leave
+ * a feature on the region with no single outline to stand on.
  */
 export function subtract(model: Model, r: string, member: string, face?: unknown, regenerated?: unknown, notes: string[] = []): string {
   return regionStep(model, "subtract", r, member, face, regenerated, notes);
 }
 
-/** **Adds a face to a region** — `add("rg1", "c3")`: its cells joined to the region's. As `subtract`. */
+/** **Adds a loop to a region** — `add("rg1", "c3")`: its inside joined to the region's. As `subtract`. */
 export function add(model: Model, r: string, member: string, face?: unknown, regenerated?: unknown, notes: string[] = []): string {
   return regionStep(model, "add", r, member, face, regenerated, notes);
 }
 
-/** **Keeps only what a region and a face share** — `intersect("rg1", "l9")`. As `subtract`. */
+/** **Keeps only what a region and a loop share** — `intersect("rg1", "l9")`. As `subtract`. */
 export function intersect(model: Model, r: string, member: string, face?: unknown, regenerated?: unknown, notes: string[] = []): string {
   return regionStep(model, "intersect", r, member, face, regenerated, notes);
 }
@@ -4315,41 +4180,33 @@ function checkRegionName(model: Model, r: unknown, op: string): asserts r is str
 }
 
 /**
- * What a region step would do, found as the drawing stands — the face, the
+ * What a region step would do, found as the drawing stands — the loop, the
  * cells after — or the refusal that says why it would do nothing. Asks
  * nothing of the model but loops: the region tool asks it of a hover.
  */
 export function planRegionStep(model: Model, op: Exclude<RegionOp, "region">, r: string, member: string, face?: unknown):
-    { before: RegionValue; after: RegionValue; at: number; names: string[] } {
+    { before: RegionValue; after: RegionValue; loop: Loop; names: string[] } {
   checkRegionName(model, r, op);
   checkCurve(model, member, op);
   const entry = model.regionEntry(r);
   const before = regionValue(model, r);
-  const { all } = before;
-  const base = all[before.faces[0]!];
-  const n = regionNormal(model, entry);
-  const mine = all.map((_, i) => i).filter((i) => all[i].members.some((m) => m.name === member));
-  if (!mine.length) {
-    throw new Error(`"${member}" is in no closed loop — loops() lists the loops there are. A loop's ends join only at a `
-      + "shared point or a coin (never by touching), and lie in one plane");
-  }
-  const level = mine.filter((i) => parallel(all[i].plane.normal, n) && coplanarLoops(all[i], base));
-  if (!level.length) {
-    throw new Error(`"${member}"'s loop is not in ${r}'s plane — a region's faces lie in the plane of its first face, `
-      + `${loopLabel(entry.steps[0].face)}: draw it there, or make a region of it on its own`);
-  }
-  let at: number;
-  if (level.length === 1) at = level[0];
-  else if (face != null) at = faceLoop(model, all, n, entry, { op, member, face: givenFace(face, member, op) }, base)!;
-  else {
-    throw new Error(`"${member}" is in ${level.length} loops in ${r}'s plane — ${level.map((i) => describeLoop(all[i], all)).join("; ")}. `
+  const level = stepLoops(model, r, before, member);
+  let loop: Loop;
+  if (level.length === 1) loop = level[0];
+  else if (face != null) {
+    const key = keyOf(givenFace(face, member, op));
+    const hit = level.find((l) => loopKey(l) === key);
+    if (!hit) throw new Error(`no closed loop in ${r}'s plane is ${loopLabel(givenFace(face, member, op))} — loops() lists the loops there are`);
+    loop = hit;
+  } else {
+    throw new Error(`"${member}" is in ${level.length} loops in ${r}'s plane — ${level.map((l) => describeLoop(l, before.closed)).join("; ")}. `
       + "Name a member only one of them has, or click the face with the region tool");
   }
-  const names = faceNames(all[at]);
+  const names = [...new Set(loop.members.map((m) => m.name))];
   const label = loopLabel(names);
-  const after = withStep(model, r, before, op, at);
-  // Compared by area: a cell's index names a face, and what the cell is —
-  // the face less the faces named inside it — changes as faces are named.
+  const after = regionValue(model, r, before.all, [...entry.steps, { op, member, face: names }], before.closed);
+  // Compared by area: what a cell is — a piece of the drawing — changes as
+  // the drawing does, so the cells before and after are not compared by name.
   const [was, now] = [cellsArea(before), cellsArea(after)];
   if (Math.abs(now - was) <= 1e-9 * Math.max(1, was)) {
     throw new Error(op === "subtract" ? `${label} is not inside ${r} — subtracting it takes nothing away`
@@ -4360,13 +4217,13 @@ export function planRegionStep(model: Model, op: Exclude<RegionOp, "region">, r:
     throw new Error(op === "intersect" ? `${r} and ${label} share nothing — intersecting would leave ${r} empty`
       : `subtracting ${label} would leave ${r} empty — del("${r}") removes it`);
   }
-  return { before, after, at, names };
+  return { before, after, loop, names };
 }
 
 /**
- * One step of a region's chain, made: where the face is, what it does to the
- * cells, the refusals, and the features on the region rebuilt. **Journalled
- * as the call with the face resolved and what it rebuilt** —
+ * One step of a region's chain, made: which loop, what it does to the cells,
+ * the refusals, and the features on the region rebuilt. **Journalled as the
+ * call with the loop's names resolved and what it rebuilt** —
  * `subtract("rg1", "c1", ["c1"], [["e1", [[…], […]]]])`, `regen`'s rule for
  * `regen`'s reason — and a replay handed both looks for nothing.
  */
@@ -4380,6 +4237,7 @@ function regionStep(model: Model, op: Exclude<RegionOp, "region">, r: string, me
     const names = givenFace(face, member, op);
     return model.asOperation(op, [r, member, names, given], () => {
       entry.steps.push({ op, member, face: names });
+      model.revision++;
       regenerateGiven(model, given);
       return r;
     });
@@ -4399,20 +4257,22 @@ function regionStep(model: Model, op: Exclude<RegionOp, "region">, r: string, me
   let out: Regenerated[] = [];
   return model.asOperation(op, () => [r, member, names, out], () => {
     entry.steps.push({ op, member, face: names });
+    model.revision++;
     if (on.length) out = regenerateFound(model, on.map((f) => f.name), null, notes);
     return r;
   });
 }
 
 /**
- * **A region loses the faces a deletion takes** (the decision this package
+ * **A region loses the loops a deletion takes** (the decision this package
  * made, docs/plans/regions-as-operations.md): the steps at `indices` come out
  * of `r`'s chain, and the features on it are rebuilt — a hole whose circle is
  * deleted is filled, as it was before regions (explicit-regions.md). What a
  * deletion's or a flag's expansion journals ahead of itself, with what it
  * rebuilt resolved: `deleteRegionSteps("rg1", [1], [["e1", [[…]]]])`. Never
- * typed: `del` decides it. The first face going takes the region instead
- * (`deleteRegion`), as a feature's outline going takes the feature.
+ * typed: `del` decides it. A loop of the signature's `inside` going takes the
+ * region instead (`deleteRegion`), as a feature's outline going takes the
+ * feature; one of its `outside` going constrains nothing from then on.
  */
 export function deleteRegionSteps(model: Model, r: string, indices: unknown, regenerated?: unknown): string {
   checkRegionName(model, r, "deleteRegionSteps");
@@ -4421,7 +4281,7 @@ export function deleteRegionSteps(model: Model, r: string, indices: unknown, reg
   if (!ks.length || ks.some((k) => !Number.isInteger(k) || k < 1 || k >= entry.steps.length)) {
     throw new Error(`deleteRegionSteps takes the indices of steps after ${r}'s first face — 1 to ${entry.steps.length - 1}`);
   }
-  const drop = () => { for (const k of ks) model.removeRegionStep(r, k); };
+  const drop = () => { for (const k of ks) model.removeRegionStep(r, k); model.revision++; };
   const journalled = [...ks].reverse();
   if (regenerated != null) {
     const given = givenRegenerated(regenerated, "deleteRegionSteps");
@@ -4436,9 +4296,9 @@ export function deleteRegionSteps(model: Model, r: string, indices: unknown, reg
   });
 }
 
-/** Whether a step's face names any of `names` — its member, or a member it was resolved to. */
+/** Whether a step's face names any of `names` — its member, a member it was resolved to, or a loop of its signature it is inside of. */
 function stepNames(s: RegionStep, names: ReadonlySet<string>): boolean {
-  return names.has(s.member) || s.face.some((m) => names.has(memberName(m)));
+  return names.has(s.member) || s.face.some((m) => names.has(memberName(m))) || (s.inside ?? []).some((l) => l.some((n) => names.has(n)));
 }
 
 /**
@@ -4446,7 +4306,7 @@ function stepNames(s: RegionStep, names: ReadonlySet<string>): boolean {
  * planned before anything changes: each region whose later step's face names
  * one of them loses that step (`deleteRegionSteps`) — runs returned, to be run
  * ahead of the deletion, so the features on it are rebuilt while the face is
- * still there to leave out. A region whose first face is named is left to the
+ * still there to leave out. A region whose first step is named is left to the
  * cascade (`regionsGone`).
  */
 function regionsLosing(model: Model, names: ReadonlySet<string>): (() => string[])[] {
@@ -4466,7 +4326,7 @@ function regionsLosing(model: Model, names: ReadonlySet<string>): (() => string[
 }
 
 /**
- * The regions whose first face a deletion took, once the cascade has taken
+ * The regions whose first step a deletion took, once the cascade has taken
  * the features on them: each deleted (`deleteRegion`), as a feature whose
  * outline goes is.
  */
@@ -4481,14 +4341,37 @@ function regionsGone(model: Model, gone: ReadonlySet<string>): string[] {
 }
 
 /**
+ * The cell a profile was found as, for the signature a new region takes: the
+ * profile's own (`profileOf` carries it), or — a profile handed over whole,
+ * typed with its loops — the cell its press's point is in, else the one cell
+ * whose names are the outline's. A region cannot be made of a profile whose
+ * cell cannot be found: there is nothing to read a signature off.
+ */
+function cellOf(model: Model, profile: Profile): Loop {
+  if (profile.cell) return profile.cell;
+  const all = cellsOf(model);
+  if (profile.at) {
+    const around = loopAround(model, profile.at, all);
+    if (around) return around;
+  }
+  const want = keyOf(profile.loops[0].map(memberName));
+  const hits = all.filter((l) => loopKey(l) === want);
+  if (hits.length === 1) return hits[0];
+  throw new Error(`the loop ${loopLabel(profile.loops[0])} is ${hits.length ? `${hits.length} faces` : "no face"} of the drawing as it stands — `
+    + "a region is made of a face found, and a point inside it says which");
+}
+
+/**
  * A new feature's region, made for it on the way — a bare face is a region of
- * one operation (`extrude("l1", 10)` makes `rg1`), and a profile given with
- * loops inside its outline is that face with each inner loop subtracted (a
- * hole, an odd number of loops down) or added back (an island, even) — so
- * the feature stands on a region like every other. `make` builds the feature
- * on it; the region's entries are journalled ahead of the feature's, and a
- * feature that refuses takes the region with it, so the call still refuses
- * before it changes anything.
+ * one step (`extrude("l1", 10)` makes `rg1`), and a profile given with loops
+ * inside its outline is that face with each inner loop subtracted (a hole,
+ * an odd number of loops down) or added back (an island, even) — so the
+ * feature stands on a region like every other. The first step's signature is
+ * the face's (`faceSignature`), less the loops the steps name — so a hole
+ * clicked out of the proposal (the extrude tool) is in neither list, and
+ * filled. `make` builds the feature on it; the region's entries are
+ * journalled ahead of the feature's, and a feature that refuses takes the
+ * region with it, so the call still refuses before it changes anything.
  */
 function onNewRegion(model: Model, profile: Profile, named: string, make: (r: string) => string): string {
   const at = model.journal.length;
@@ -4496,22 +4379,54 @@ function onNewRegion(model: Model, profile: Profile, named: string, make: (r: st
   const member = loops[0].some((m) => memberName(m) === named) ? named : memberName(loops[0][0]);
   const names = (l: ProfileMember[]) => [...new Set(l.map(memberName))];
   const ops = innerOps(model, loops);
-  // Where the face was pressed, kept in the region's plane: what tells the
-  // owner's lens from the plate around it ever after (`faceLoop`, bug 87).
+  // The signature: the cell's where the outline is one cell of the drawing;
+  // else, for an outline typed whole that the drawing cuts into several (a
+  // circle across a lid's edge, given as `[["c5"]]`), the loop's own
+  // (`loopSignature`) — whose cells are every cell inside it.
+  let cell: Loop | null = null;
+  let face: Signature;
+  const n = planeAxes(model, profile.frame)!.n; // planSweep refused a collapsed frame already
+  try {
+    cell = cellOf(model, profile);
+    face = faceSignature(model, closedLoopsOf(model), cell, n);
+  } catch (e) {
+    const own = profile.at ? null : namedLoop(model, names(loops[0]));
+    if (!own) throw e;
+    face = loopSignature(model, closedLoopsOf(model), own);
+  }
+  const stepped = new Set(loops.slice(1).map((l) => keyOf(names(l))));
+  const sig: Signature = {
+    inside: face.inside.filter((l) => !stepped.has(keyOf(l))),
+    outside: face.outside.filter((l) => !stepped.has(keyOf(l))),
+    ...(face.sides ? { sides: face.sides } : {}),
+  };
+  if (!sig.inside.length) {
+    throw new Error(`the face ${loopLabel(loops[0])} is inside no closed loop of the drawing — a region is inside the loops it is pressed in, `
+      + "and a face bounded only by crossings is inside none. Hold the edges that make it (a line from edge to edge is held at both ends)");
+  }
+  if (cell) {
+    const all = cellsOf(model);
+    const index = cellIndex(all, cell);
+    const others = index < 0 ? [] : alike(model, all, closedLoopsOf(model), index, sig, n);
+    if (others.length) throw new Error(alikeRefusal(model, all, index, others));
+  }
+  // Where the face was pressed, kept in the region's plane for the record (docs/plans/pull-and-press.md).
   const pressed = profile.at ? pressedIn(model, profile.frame, profile.at) ?? undefined : undefined;
-  const first: RegionStep = { op: "region", member, face: names(loops[0]), ...(pressed ? { at: pressed } : {}) };
+  const first: RegionStep = { op: "region", member, face: names(loops[0]), ...(pressed ? { at: pressed } : {}), ...sig };
   const entry = model.addRegion(profile.frame, first);
   const rest: RegionStep[] = loops.slice(1).map((l, k) => ({ op: ops[k], member: memberName(l[0]), face: names(l) }));
   entry.steps.push(...rest);
+  model.revision++;
   let out: string;
   try {
     out = make(entry.name);
   } catch (e) {
     model.forgetRegion(entry.name);
+    model.revision++;
     throw e;
   }
   if (model.journalling) {
-    model.journal.splice(at, 0, { op: "region", args: pressed ? [member, profile.frame, first.face, pressed] : [member, profile.frame, first.face] },
+    model.journal.splice(at, 0, { op: "region", args: [member, profile.frame, first.face, pressed ?? null, sig] },
       ...rest.map((s) => ({ op: s.op, args: [entry.name, s.member, s.face, []] })));
   }
   return out;
@@ -4530,7 +4445,7 @@ export function innerOps(model: Model, loops: readonly ProfileMember[][]): Exclu
   if (loops.length < 2) return ops;
   let all: Loop[];
   try {
-    all = findLoops(model);
+    all = cellsOf(model);
   } catch {
     return ops;
   }
@@ -4702,9 +4617,8 @@ function membership(model: Model, op: "hole" | "unhole", feature: string, member
       throw new Error(`${member}'s loop is gone — regen("${feature}") fills the hole it was`);
     }
     const v0 = regionValue(model, f.region, r.all);
-    // The loop's own cell: named already, or else its smallest named container's.
-    const around = v0.parent.has(at) ? at : faceTree(model, r.all, [...v0.parent.keys(), at]).get(at) ?? null;
-    const step = around !== null && v0.cells.has(around) ? "subtract" : "add";
+    // Taken out where the region holds the loop's cell now, put back where it does not.
+    const step = v0.cells.has(at) ? "subtract" : "add";
     const face = faceNames(r.all[at]);
     regionStep(model, step, f.region, face.includes(member) ? member : face[0], face, undefined, notes);
     return feature;
@@ -4755,7 +4669,7 @@ function membership(model: Model, op: "hole" | "unhole", feature: string, member
  * names its rebuild removed.
  */
 function holesGoing(model: Model, names: ReadonlySet<string>, flagging: boolean): (() => string[])[] {
-  const loopNames = (l: ProfileMember[]) => l.flatMap((m) => (typeof m === "string" ? [m] : [m.name, m.from, m.to]));
+  const loopNames = (l: ProfileMember[]) => l.flatMap((m) => (typeof m === "string" ? [m] : [m.name, m.from, m.to].filter((n): n is string => n !== null)));
   const runs: (() => string[])[] = [];
   for (const f of model.features.values()) {
     // A feature on a region is the region's to rebuild (`regionsLosing`).
@@ -4806,7 +4720,7 @@ function holesGoing(model: Model, names: ReadonlySet<string>, flagging: boolean)
     const first = memberName(f.loops[holed[0]][0]);
     runs.push(() => {
       const had = [...model.featureOf(name).owns];
-      model.asOperation("unhole", () => [name, first, [[name, resolvedLoops(plan)]]],
+      model.asOperation("unhole", () => [name, first, [[name, resolvedLoops(model, plan)]]],
         () => rebuildFeature(model, model.featureOf(name), plan));
       return had.filter((n) => !model.has(n));
     });
@@ -5335,12 +5249,14 @@ export function unsweep(model: Model, record: string, names: unknown): string {
     if (f?.kind === "extrude") {
       let opened = false;
       const loops: ProfileMember[][] = [];
-      const twins: string[][] = [];
+      const twins: (string | null)[][] = [];
+      // A crossing's end, and a member with no twin there, are no name to lose.
+      const stillThere = (n: string | null) => n === null || stays(n);
       f.loops.forEach((loop, i) => {
         const l: ProfileMember[] = [];
-        const t: string[] = [];
+        const t: (string | null)[] = [];
         loop.forEach((m, j) => {
-          const whole = stays(memberName(m)) && stays(f.twins[i][j]) && (typeof m === "string" || (stays(m.from) && stays(m.to)));
+          const whole = stays(memberName(m)) && stillThere(f.twins[i][j]) && (typeof m === "string" || (stillThere(m.from) && stillThere(m.to)));
           if (whole) { l.push(m); t.push(f.twins[i][j]); } else opened = true;
         });
         // The outline's place is kept even empty — every reader asks for loop 0 — and a hole with nothing left is no loop.
@@ -5356,7 +5272,7 @@ export function unsweep(model: Model, record: string, names: unknown): string {
       });
     } else if (s) {
       s.curves = (s.curves ?? []).filter(stays);
-      s.loops = (s.loops ?? []).map((l) => l.filter((m) => stays(memberName(m)) && (typeof m === "string" || (stays(m.from) && stays(m.to)))));
+      s.loops = (s.loops ?? []).map((l) => l.filter((m) => stays(memberName(m)) && (typeof m === "string" || (m.from === null || stays(m.from)) && (m.to === null || stays(m.to)))));
       s.names = s.names.filter(stays);
       s.owns = s.owns.filter(stays);
     }
@@ -5650,8 +5566,8 @@ export function rehold(model: Model, relation: string, points: unknown): string 
   });
 }
 
-/** A profile member's two ends, as a chain is walked by — null for one closed on itself. */
-function chainEnds(model: Model, m: ProfileMember): [string, string] | null {
+/** A profile member's two ends, as a chain is walked by — a crossing's null among them — or null for one closed on itself. */
+function chainEnds(model: Model, m: ProfileMember): [string | null, string | null] | null {
   if (typeof m !== "string") return [m.from, m.to];
   const e = model.entities.get(m);
   if (!e) return null;
@@ -5752,14 +5668,17 @@ function relinkOne(model: Model, name: string): boolean {
     const ends = chainEnds(model, first);
     if (!ends) { loops.push([first]); continue; }
     const loop = [first];
-    const home = cls(ends[0]);
-    let at = cls(ends[1]);
+    // A member running to a crossing has no joined end there to walk on from: the chain is not closed by it.
+    if (ends.some((p) => p === null)) return added.length > 0;
+    const home = cls(ends[0]!);
+    let at = cls(ends[1]!);
     while (at !== home) {
-      const next = [...unused].filter((m) => chainEnds(model, m)?.some((p) => cls(p) === at));
+      const next = [...unused].filter((m) => chainEnds(model, m)?.some((p) => p !== null && cls(p) === at));
       if (next.length !== 1) return added.length > 0;
       unused.delete(next[0]);
       loop.push(next[0]);
       const [x, y] = chainEnds(model, next[0])!;
+      if (x === null || y === null) return added.length > 0;
       at = cls(x) === at ? cls(y) : cls(x);
     }
     loops.push(loop);

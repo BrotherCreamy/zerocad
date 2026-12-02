@@ -260,7 +260,7 @@ function valleyWalk(): void {
     const place = (point: string, at: number[]) => m.point(point).varIndices.forEach((v, i) => m.problem.setVar(v, at[i]));
     place(centre, c);
     place(pair.twin, twin);
-    for (const circ of [m.featureOf(e2, "extrude").loops[0][0] as string, m.featureOf(e2, "extrude").twins[0][0]]) {
+    for (const circ of [m.featureOf(e2, "extrude").loops[0][0] as string, m.featureOf(e2, "extrude").twins[0][0]!]) {
       const nv = m.oriented(circ).normal!;
       const sign = Math.sign(dotN(nv.map((v) => m.problem.getVar(v)), uz)) || 1;
       nv.forEach((v, i) => m.problem.setVar(v, -sign * way[i]));
@@ -339,7 +339,7 @@ function bossScene(): { m: Model; p: Plate; e3: string; block: string; blockLid:
   m.solve();
   for (const q of bp) del(m, m.relationsNaming(q).find((x) => x.op === "onPlane")!.name);
   if (!m.solve().solved) throw new Error("the free block does not solve");
-  const blockLid = m.featureOf(block, "extrude").twins[0].map((l) => m.line(l).refs[0]);
+  const blockLid = m.featureOf(block, "extrude").twins[0].map((l) => m.line(l!).refs[0]);
   const blockBase = m.featureOf(block, "extrude").loops[0].map((l) => m.line(l as string).refs[0]);
   return { m, p, e3, block, blockLid, blockBase };
 }

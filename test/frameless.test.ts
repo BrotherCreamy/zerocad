@@ -219,7 +219,7 @@ test("extrude, fillet and regeneration of a frameless profile make no frame, and
   assert.ok(m.isConstruction(ls[1]) && m.isConstruction(ls[2]), "the two legs kept, construction");
   regen(m, e);
   assert.equal(m.solve().solved, true);
-  const twin = f.twins[0][2];
+  const twin = f.twins[0][2]!;
   assert.ok(near(m.normalOf(twin), m.normalOf(arc), 1e-12), "the twin arc faces as its base");
   assert.deepEqual(frames(m), []);
   // A partial revolve of a frameless profile makes no end frame either.
@@ -267,7 +267,7 @@ test("sketched on a cylinder's base, a boss comes out at the viewer: the rim's p
   assert.equal(plane, boss, "not the rim, which faces away: the boss's own plane, which faces the viewer");
   const e = extrude(m, boss, 5, plane);
   assert.equal(m.solve().solved, true);
-  const twin = m.featureOf(e, "extrude").twins[0][0];
+  const twin = m.featureOf(e, "extrude").twins[0][0]!;
   const lid = m.coords(m.circle(twin).center);
   assert.ok(near(lid, [2, 1, -5], 1e-6), `out of the base, not into the solid: ${lid}`);
   // Seen from above, the same rim faces the viewer and is kept.
@@ -298,7 +298,7 @@ test("an old file that already called something \"origin\" opens with it renamed
   assert.equal(m.frame("f1").origin, "origin2");
   assert.equal(m.solve().solved, true);
   const text = save(m);
-  assert.equal(JSON.parse(text).version, 25);
+  assert.equal(JSON.parse(text).version, 26);
   assert.equal(save(open(text)), text);
 });
 

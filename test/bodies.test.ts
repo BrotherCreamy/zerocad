@@ -118,7 +118,7 @@ test("a sketch on a face a cut removed stays where the face was, and the face's 
   const b1 = extrude(m, circleOn(m, top, onTop(p, 50, 30), 10, p.t.uz), 5);
   m.solve();
   const lid1 = m.featureOf(b1, "extrude");
-  const circle = m.entities.get(lid1.twins[0][0])!;
+  const circle = m.entities.get(lid1.twins[0][0]!)!;
   assert.equal(circle.kind, "circle");
   const b2 = extrude(m, circleOn(m, circle.name, p.t.at(50, 30, T + 5), 4, p.t.uz), 3);
   m.solve();

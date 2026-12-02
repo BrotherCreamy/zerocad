@@ -128,7 +128,7 @@ test("a twin circle faces as its base does and is the same circle lifted — dra
   const t = tiltedFrame(m);
   const c = ring(m, t, 10, 10, 6);
   const f = m.featureOf(extrude(m, c, 12), "extrude");
-  const twin = m.circle(f.twins[0][0]);
+  const twin = m.circle(f.twins[0][0]!);
   assert.ok(near(m.normalOf(twin.name), m.normalOf(c), 1e-12), "an orientation, which a translation keeps");
   assert.equal(m.solve().solved, true);
   for (const depth of [12, 30, -7]) {
@@ -185,7 +185,7 @@ test("a fillet after the extrude regenerates with no frame made: a twin arc on t
   assert.equal(f.loops[0].length, 5, "rounded");
   assert.deepEqual(frames(m), framesBefore, "regenerating made no frame");
   assert.equal(f.top, undefined);
-  const ta = m.arc(f.twins[0][f.loops[0].indexOf(arc)]);
+  const ta = m.arc(f.twins[0][f.loops[0].indexOf(arc)]!);
   assert.ok(near(m.normalOf(ta.name), m.normalOf(arc), 1e-12), "the twin arc faces as its base does");
   assert.deepEqual(coincident(m), []);
   assert.equal(baseOf(m, f.depth).size, 5 + 1 + 1 + 1, "five corners, the centre, the corner set aside (docs/plans/fillets-one-thing.md), the radius");
@@ -249,7 +249,7 @@ test("sketch on a cylinder's top: the work plane is the lid's own circle — not
   const c = ring(m, t, 10, 10, 6);
   const f = m.featureOf(extrude(m, c, 8), "extrude");
   m.solve();
-  const rim = f.twins[0][0];
+  const rim = f.twins[0][0]!;
   const centre = m.circle(rim).center;
   const lid = findLoops(m).find((l) => l.members.length === 1 && l.members[0].name === rim)!;
   assert.ok(lid, "the top is a loop");

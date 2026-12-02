@@ -221,7 +221,7 @@ test("extrude a spline profile: the exact B-rep's volume is its area by its dept
   const e = round.outer.faces.find((f) => f.surface.kind === "extrusion")!;
   assert.equal(e.surface.kind === "extrusion" && e.surface.curve.kind, "bspline");
   // The lid is the spline's twin: a spline through the twins of its points.
-  const twin = m.featureOf("e1").twins[0].find((t) => m.entities.get(t)?.kind === "spline")!;
+  const twin = m.featureOf("e1").twins[0].find((t) => m.entities.get(t!)?.kind === "spline")!;
   assert.ok(twin, "a twin spline");
   // Drawn: the wall is a ruled strip, a quad per sample, every one planar.
   const faces = featureFaces(m, m.featureOf("e2"), 4);

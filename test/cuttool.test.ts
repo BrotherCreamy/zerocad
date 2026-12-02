@@ -204,7 +204,7 @@ test("the menu: Flip direction on an extrude's depth dimension and on its face, 
   const flip = (pick: { name: string; kind: string }) => menuFor(m, pick as never).items.find((i) => /^Flip/.test(i.label));
   const onDimension = flip({ name: f.depth, kind: "relation" });
   assert.deepEqual(onDimension && [onDimension.label, onDimension.action], ["Flip direction", { do: "run", command: `set("${f.depth}.value", -${T})` }]);
-  const onFace = flip({ name: f.twins[0][0], kind: "line" });
+  const onFace = flip({ name: f.twins[0][0]!, kind: "line" });
   assert.deepEqual(onFace && [onFace.label, onFace.action], ["Flip direction", { do: "run", command: `set("${f.depth}.value", -${T})` }],
     "on a piece of the solid, beside Edit e1");
   // No flip on a dimension with no direction: a fillet's radius, a dist.

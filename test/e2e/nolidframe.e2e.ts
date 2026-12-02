@@ -26,6 +26,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openApp, type AppContext } from "./harness.ts";
+import { VERSION } from "../../src/persist.ts";
 
 let app: AppContext;
 before(async () => { app = await openApp(); });
@@ -156,7 +157,7 @@ test("two rectangles, the extrude tool, a click in each, Enter: two solids along
 test("save and open: the same names, still no frame and no point on another — and the extrude entries are the calls", async () => {
   const before = (await app.repl("save()")).value as string;
   const file = JSON.parse(before);
-  assert.equal(file.version, 24);
+  assert.equal(file.version, VERSION);
   for (const e of file.journal.filter((j: { op: string }) => j.op === "extrude")) assert.equal(e.args.length, 4);
   const r = await app.repl(`open(${JSON.stringify(before)})`);
   assert.equal(r.ok, true, r.error ?? "");

@@ -74,6 +74,7 @@ export function quietEntities(model: Model, scene: QuietScene): Set<string> {
     if (!scene.kernel?.has(f.name)) continue;
     for (const loop of f.twins) {
       for (const t of loop) {
+        if (t === null) continue; // a portion running to a crossing has no twin
         out.add(t);
         // The twin's own points too (a lid's corners, a twin circle's centre):
         // the hidden view draws points, and a through-cut's lid floats past the body.
@@ -125,7 +126,7 @@ export function solidEdges(model: Model, features?: ReadonlySet<string>): Set<st
   for (const f of model.features.values()) {
     if (features && !features.has(f.name)) continue;
     for (const loop of f.loops) for (const m of loop) if (typeof m === "string") out.add(m);
-    for (const loop of f.twins) for (const t of loop) out.add(t);
+    for (const loop of f.twins) for (const t of loop) if (t !== null) out.add(t);
     if (f.kind === "extrude") for (const w of f.walls) out.add(w);
   }
   return out;

@@ -721,18 +721,29 @@ export interface RelationEntry {
 }
 
 /**
- * The part of a line, arc or circle between two of the points on it — a
+ * The part of a line, arc or circle between two of the vertices on it — a
  * member of a profile whose region was split by a crossing or a T (see
- * loops.ts). `from` and `to` are **real points**, in the entity's **own
- * direction** (a line from its first point, an arc from its start, a circle
- * counter-clockwise about its frame's +z): own direction because two points on
- * a circle bound two arcs of it, and only the direction says which. The order
- * the loop walks it in is read off the joins, as a whole member's is.
+ * loops.ts). `from` and `to` are in the entity's **own direction** (a line
+ * from its first point, an arc from its start, a circle counter-clockwise
+ * about its frame's +z): own direction because two points on a circle bound
+ * two arcs of it, and only the direction says which. The order the loop walks
+ * it in is read off the joins, as a whole member's is.
+ *
+ * An end is a **real point's name** at a T, and **null at a crossing**
+ * (docs/plans/cut-keeps-no-points.md): a crossing is a place on the drawing,
+ * found again from where the curves are, never a point and never journalled
+ * by its key. So the record and the file say only *that* the member runs to a
+ * crossing there; *where* is read off the region the feature stands on, every
+ * time anything is drawn or built. A profile found as the drawing stands
+ * (operations.ts, `profileOf`) carries the crossing's key in `from`/`to`
+ * instead, for the walk, and the part of the entity as `span` (loops.ts's
+ * measure of it), for whatever lays the part out; a record keeps neither.
  */
 export interface Portion {
   name: string;
-  from: string;
-  to: string;
+  from: string | null;
+  to: string | null;
+  span?: [number, number];
 }
 
 /**
@@ -801,15 +812,26 @@ export interface ExtrudeFeature {
    * The profile: the loop that was extruded, then every loop inside it, each as
    * its members in walk order. A loop with children is a face with holes, and a
    * hole's child an island in it — drawn even-odd, so nesting needs no record.
-   * A member is a whole entity by name, or the part of one between two real
-   * points (`Portion`) when the region was split by a crossing or a T.
+   * A member is a whole entity by name, or the part of one between two
+   * vertices (`Portion`) when the region was split by a crossing or a T.
+   *
+   * **The structure, not the outline** (docs/plans/cut-keeps-no-points.md): a
+   * feature on a region is drawn and built from the region's boundary as the
+   * drawing stands (regions.ts, `featureOutline`), which a drag can change
+   * — a lens becomes a round hole once its circle is pulled inside the face.
+   * What the record keeps is which members the profile ran along, with which
+   * real points, when the feature was made or last regenerated: what its
+   * twins, walls and journal entry are made of.
    */
   loops: ProfileMember[][];
   /**
    * Each base member's twin on the lid, loop by loop, parallel to `loops` — a
-   * portion's twin is a line or an arc between the twins of its ends.
+   * portion's twin is a line or an arc between the twins of its ends, and
+   * **null for a portion that runs to a crossing**: a crossing is no point, so
+   * there is nothing at the far end to twin between, and the lid's rim there
+   * is drawn from the outline swept, never an entity.
    */
-  twins: string[][];
+  twins: (string | null)[][];
   /** The wall lines, one per profile vertex, base to twin. */
   walls: string[];
   /** Which expansion made it — whether there is a `top`, and whether it stands on the lid's own corners. See `Expansion`. */
@@ -914,8 +936,8 @@ export interface RevolveFeature {
   angle: string;
   /** The profile, as an extrude's: the loop turned, then every loop inside it, members in walk order. */
   loops: ProfileMember[][];
-  /** Partial only: each base member's twin on the end face, parallel to `loops`. Empty for a full turn. */
-  twins: string[][];
+  /** Partial only: each base member's twin on the end face, parallel to `loops` — null for a portion that runs to a crossing, as an extrude's. Empty for a full turn. */
+  twins: (string | null)[][];
   /**
    * An old file's partial revolve only: the end face's frame — the sketch frame
    * turned through the angle. Null for a full turn, and for every revolve of
@@ -1177,7 +1199,7 @@ export function defineFollower(f: Follower | null): void {
  * Here rather than beside `EXPANSION` in operations.ts because the record
  * carries it, so regeneration rebuilds a feature the way it was made.
  */
-export type Expansion = 9 | 10 | 11;
+export type Expansion = 9 | 10 | 11 | 12;
 
 /**
  * A **group**: a named set of entities and relations — `g1`, `g2`, … or a
@@ -1247,12 +1269,44 @@ export interface RegionStep {
   face: ProfileMember[];
   /**
    * Where the face was pressed, when it was — `[u, v]` in the region's own
-   * plane (`RegionEntry.frame`), so it rides with a face whose plane moves —
-   * and what `faceLoop` prefers among the loops that share the face's members
-   * (docs/plans/pull-and-press.md, bug 87). A step made by name alone has none.
+   * plane (`RegionEntry.frame`), so it rides with a face whose plane moves
+   * (docs/plans/pull-and-press.md, bug 87). A step made by name alone has
+   * none. Kept for the record: since the signature below, it decides nothing.
    */
   at?: number[];
+  /**
+   * The first step only — **the region's signature**
+   * (docs/plans/cut-keeps-no-points.md): of the drawing's closed loops in its
+   * plane when the face was pressed or named, the ones the point was inside
+   * and the ones it was outside, each as its members' names (loops.ts's
+   * `loopKey`, as a list). The region at any later time is the set of points
+   * of the plane inside every loop of `inside` and outside every loop of
+   * `outside`, as those loops now stand — so a lens is "inside the circle and
+   * inside the plate's outline", and is a round hole once the circle is
+   * pulled onto the face, and nothing once it is pulled clear. A loop drawn
+   * later is in neither list and bounds nothing of the region until a step
+   * names it. Absent only while a file from before format 26 is being
+   * replayed, until its saved values are back and the signature is read
+   * (persist.ts); `regionValue` refuses a first step without one.
+   */
+  inside?: string[][];
+  outside?: string[][];
+  /**
+   * The side of each open curve that cut the face it was pressed in — a
+   * line drawn across a plate with a free end splits the face without
+   * closing a loop, and a straight line has a side: `left` or `right` of
+   * the line's own direction (start to end), seen down the region's
+   * plane's normal; an arc's `in` or `out` of its whole circle. So the
+   * halves of a split face are two regions, and follow the line as it moves
+   * (docs/plans/cut-keeps-no-points.md). A curve with no side — a spline, or
+   * any curve that is neither a line nor a circle's arc — is never listed,
+   * and a press two such cells share is refused.
+   */
+  sides?: [string, RegionSide][];
 }
+
+/** Which side of an open curve a region lies: a line's left or right, an arc's whole circle's in or out. */
+export type RegionSide = "left" | "right" | "in" | "out";
 
 export interface RegionEntry {
   name: string;
@@ -1370,6 +1424,15 @@ export class Model {
   openGroup: string | null = null;
   /** Set while an operation makes entities that must not join the open group (`withoutOpenGroup`). */
   private joining = true;
+  /**
+   * Counts the structural changes — an entity placed, deleted or re-pointed,
+   * a relation made, rebuilt or forgotten, a construction flag — so a reader
+   * that is asked the same question of the same drawing many times a frame
+   * (regions.ts's loops and outlines) can tell whether anything it read has
+   * changed. Positions are not counted here: they are the problem's values,
+   * which such a reader sums for itself. Nothing in the model reads it.
+   */
+  revision = 0;
   /**
    * Which frame `fix`, `onPlane` and the `xaxis()`/`yaxis()`/`zaxis()` helpers
    * mean when they are not told which — the origin while this is null, which
@@ -1559,6 +1622,7 @@ export class Model {
    * entity can forget the open group.
    */
   place(ent: Entity): void {
+    this.revision++;
     this.entities.set(ent.name, ent);
     if (this.joining && this.openGroup !== null) this.groups.get(this.openGroup)?.members.push(ent.name);
     this.follow("entity");
@@ -1743,6 +1807,7 @@ export class Model {
     this.relations.set(name, building.vars.length
       ? { name, op, args, blocks: building.blocks, vars: building.vars }
       : { name, op, args, blocks: building.blocks });
+    this.revision++;
     this.record(op, args);
     this.follow("relation");
     return name;
@@ -1780,6 +1845,7 @@ export class Model {
       this.building = outer;
     }
     for (const h of entry.blocks) this.problem.removeBlock(h);
+    this.revision++;
     // Still the twin it was: a rebuild changes what a relation says, not which
     // pair it is half of — and a linked twin holds no rows (`RelationEntry.twin`),
     // so the body has only checked the new arguments, and what it added goes.
@@ -1861,6 +1927,7 @@ export class Model {
     for (const h of r.blocks) this.problem.removeBlock(h);
     this.relations.delete(name);
     this.hidden.delete(name);
+    this.revision++;
   }
 
   /**
@@ -2711,6 +2778,7 @@ export class Model {
     const other = l.refs[1 - i];
     if (other === to) throw new Error("a line needs two different points");
     l.refs[i] = to;
+    this.revision++;
     this.record("retargetLine", [lineName, from, to]);
   }
 
@@ -2729,6 +2797,7 @@ export class Model {
     if ((which === "start" ? a.end : a.start) === to) throw new Error("an arc needs two different endpoints");
     if (a.center === to) throw new Error(`"${to}" is ${arcName}'s centre, not a point on its rim`);
     a[which] = to;
+    this.revision++;
     this.record("retargetArc", [arcName, from, to]);
   }
 
@@ -2858,6 +2927,7 @@ export class Model {
     // The equations that are its own definition go with it (`EntityKindSpec.owns`).
     for (const h of entityKind(e.kind)?.owns?.(e) ?? []) this.problem.removeBlock(h);
     this.entities.delete(name);
+    this.revision++;
     this.record("deleteEntity", [name]);
   }
 
@@ -3071,6 +3141,7 @@ export class Model {
     const flagged = (this.entities.get(name) ?? this.features.get(name)) as { construction?: true };
     if (on) flagged.construction = true;
     else delete flagged.construction;
+    this.revision++;
   }
 
   // ---- groups and visibility ---------------------------------------------

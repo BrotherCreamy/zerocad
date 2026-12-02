@@ -19,8 +19,8 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model, type ExtrudeFeature, type ProfileMember } from "../src/model.ts";
 import { dist, fix, onPlane } from "../src/relations/basic.ts";
-import { parallel } from "../src/relations/geometry.ts";
-import { REPOINTED, del, extrude, fillet, regen, revolve, set, standsFor } from "../src/operations.ts";
+import { parallel, pointOnLine } from "../src/relations/geometry.ts";
+import { REPOINTED, del, extrude, fillet, regen, revolve, set, standsFor, subtract } from "../src/operations.ts";
 import { open, save, VERSION } from "../src/persist.ts";
 import { findLoops } from "../src/loops.ts";
 import { neocadScope } from "../src/replenv.ts";
@@ -106,7 +106,7 @@ test("a fillet told to regenerate nothing — a version-8 file's — leaves the 
   // does its twin: the lid's edge still runs over it.
   assert.ok(near(local(t, m.coords(points[1])), [40, 0, 0], 1e-6));
   assert.ok([lines[0], lines[1]].every((n) => m.isConstruction(n)) && !m.isConstruction(points[1]), "the lines set aside; the corner still a wall's");
-  const tl2 = m.line(f.twins[0][1]);
+  const tl2 = m.line(f.twins[0][1]!);
   const [a, b] = tl2.refs.map((p) => local(t, m.coords(p)));
   assert.ok(near(a, [40, 0, 20], 1e-6) && near(b, [40, 30, 20], 1e-6), `leg two's twin runs ${a} → ${b}`);
   // The new tangent points have no twin and no wall: four walls, four twins.
@@ -146,7 +146,7 @@ test("fillet after extrude regenerates: five corner twins and the centre's, a tw
   assert.equal(f.top, undefined, "still no lid frame (docs/plans/no-lid-frame.md)");
   assert.ok(!f.owns.some((n) => m.entities.get(n)?.kind === "frame"), "nor any frame made by regenerating");
   assert.deepEqual(f.loops, [rounded(m, lines, arc)], "the arc between the shorter lines, walked from the first edge the record kept");
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "arc", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "arc", "line"]);
   assert.deepEqual(f.twins[0].slice(0, 2), keptTwins.slice(2), "every twin edge still swept is kept, under its name");
   assert.deepEqual(f.aside, [lines[0], keptTwins[0], lines[1], keptTwins[1], points[1], keptCorners[1], keptWalls[1]],
     "what the cut replaced, set aside on both profiles: the lines and their twins, the corner and its twin, the wall between");
@@ -165,13 +165,13 @@ test("fillet after extrude regenerates: five corner twins and the centre's, a tw
   // The twin arc: about the centre's twin, between the twins of the arc's own
   // ends, facing as the base arc does (an orientation, which a translation
   // keeps), the same radius.
-  const ta = m.arc(f.twins[0][3]);
+  const ta = m.arc(f.twins[0][3]!);
   assert.ok(near(m.normalOf(ta.name), m.normalOf(arc), 1e-9));
   assert.equal(ta.center, twinOver(m, f.depth, ab.center));
   assert.equal(ta.start, twinOver(m, f.depth, ab.start));
   assert.equal(ta.end, twinOver(m, f.depth, ab.end));
   // The shorter line's twin runs from the tangent point's twin to the far corner's.
-  assert.deepEqual(m.line(f.twins[0][4]).refs, [twinOver(m, f.depth, t2), twinOver(m, f.depth, points[2])]);
+  assert.deepEqual(m.line(f.twins[0][4]!).refs, [twinOver(m, f.depth, t2), twinOver(m, f.depth, points[2])]);
   const wall = f.walls.find((w) => m.line(w).refs[0] === t2);
   assert.ok(wall, "a wall at the new tangent point");
   assert.equal(m.line(wall!).refs[1], twinOver(m, f.depth, t2));
@@ -198,16 +198,16 @@ test("a relation on a surviving twin survives the fillet, and so does one on the
   const { m, points, lines } = rectangle();
   const f = m.featureOf(extrude(m, lines[0], 20), "extrude");
   const wallAtCorner = f.walls.find((w) => m.line(w).refs[0] === points[1])!;
-  const onTwin = parallel(m, f.twins[0][2], "t.x");
+  const onTwin = parallel(m, f.twins[0][2]!, "t.x");
   const onWall = dist(m, ...m.line(wallAtCorner).refs as [string, string], 20);
   fillet(m, lines[0], lines[1], 8);
   assert.ok(m.relations.has(onTwin) && m.relations.has(onWall));
   const g = m.featureOf("e1", "extrude");
   assert.ok(!g.walls.includes(wallAtCorner) && g.aside!.includes(wallAtCorner) && m.isConstruction(wallAtCorner),
     "the corner's wall stands, construction — set aside with the corner, no longer a wall of the body");
-  assert.equal(m.entities.get(g.twins[0][2])?.kind, "line");
-  assert.equal(g.twins[0][0], m.relationOf(onTwin).args[0], "the twin the relation is on is still the feature's");
-  assert.equal(m.entities.get(g.twins[0][3])?.kind, "arc", "and the lid was rounded round them");
+  assert.equal(m.entities.get(g.twins[0][2]!)?.kind, "line");
+  assert.equal(g.twins[0][0]!, m.relationOf(onTwin).args[0], "the twin the relation is on is still the feature's");
+  assert.equal(m.entities.get(g.twins[0][3]!)?.kind, "arc", "and the lid was rounded round them");
   assert.equal(m.solve().solved, true);
 });
 
@@ -224,7 +224,7 @@ test("a corner two features share — the plate extruded up and down from one sk
   for (const [name, depth] of [["e1", 20], ["e2", -10]] as const) {
     const f = m.featureOf(name, "extrude");
     assert.deepEqual(f.loops, [rounded(m, lines, arc)], name);
-    assert.equal(m.entities.get(f.twins[0][3])?.kind, "arc", `${name} has a twin arc`);
+    assert.equal(m.entities.get(f.twins[0][3]!)?.kind, "arc", `${name} has a twin arc`);
     assert.equal(f.walls.length, 5);
     lidAt(m, t, f.depth, depth);
   }
@@ -236,7 +236,7 @@ test("a solid standing on the lid follows too: filleting the base re-points the 
   const e1 = m.featureOf(extrude(m, lines[0], 20), "extrude");
   m.solve();
   // The whole lid extruded again, 5 more: its profile is e1's twin edges.
-  const e2 = m.featureOf(extrude(m, e1.twins[0][0], 5, t.name), "extrude");
+  const e2 = m.featureOf(extrude(m, e1.twins[0][0]!, 5, t.name), "extrude");
   m.solve();
   fillet(m, lines[0], lines[1], 8);
   const regenerated = (m.journal.at(-1)!.args[4] as [string, unknown][]).map(([n]) => n);
@@ -244,10 +244,10 @@ test("a solid standing on the lid follows too: filleting the base re-points the 
   const f1 = m.featureOf("e1", "extrude");
   const f2 = m.featureOf("e2", "extrude");
   assert.equal(f2.loops[0].length, 5);
-  const twinArc = f1.twins[0][3];
+  const twinArc = f1.twins[0][3]!;
   assert.equal(m.entities.get(twinArc)?.kind, "arc");
   assert.ok(f2.loops[0].includes(twinArc), "e2's profile runs along e1's twin arc");
-  assert.equal(m.entities.get(f2.twins[0][f2.loops[0].indexOf(twinArc)])?.kind, "arc");
+  assert.equal(m.entities.get(f2.twins[0][f2.loops[0].indexOf(twinArc)]!)?.kind, "arc");
   // The lid's two lines and corner are set aside on e2 as the base's are on e1 — the hierarchy, not a timeline.
   assert.ok(f2.aside!.length >= 3 && f2.aside!.every((n) => m.isConstruction(n)), `e2 set aside ${f2.aside}`);
   assert.equal(m.solve().solved, true);
@@ -297,9 +297,9 @@ test("a partial revolve regenerates likewise: a twin arc on the end frame, the n
   assert.equal(f.angle, e1.angle);
   assert.equal(f.end, e1.end, "the same end frame");
   assert.deepEqual(f.loops, [rounded(m, lines, arc)]);
-  assert.deepEqual(f.twins[0].map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "arc", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => m.entities.get(n)?.kind), ["line", "line", "line", "arc", "line"]);
   assert.deepEqual(f.twins[0].slice(0, 2), keptTwins.slice(2));
-  const ta = m.arc(f.twins[0][3]);
+  const ta = m.arc(f.twins[0][3]!);
   const k = t.uy, n = m.normalOf(arc);
   const kn = k.reduce((x, v, i) => x + v * n[i], 0);
   const kxn = [k[1] * n[2] - k[2] * n[1], k[2] * n[0] - k[0] * n[2], k[0] * n[1] - k[1] * n[0]];
@@ -361,7 +361,7 @@ test("regen refuses a name that is no feature, and a feature whose profile is go
   m.retargetLine(lines[1], m.line(lines[1]).refs[0], stray);
   const [record, length, names] = [structuredClone(m.featureOf("e1")), m.journal.length, allNames(m)];
   // Said by the region it stands on, whose first face it is.
-  assert.throws(() => regen(m, "e1"), /rg1's first face l1–l4 is gone — "l1" is in no closed loop parallel to t now/);
+  assert.throws(() => regen(m, "e1"), /rg1's loop l1–l4 is gone — l1 is in no closed loop now/);
   assert.deepEqual(m.featureOf("e1"), record);
   assert.equal(m.journal.length, length);
   assert.deepEqual(allNames(m), names);
@@ -378,16 +378,30 @@ function plate() {
   const corners: [number, number][] = [[0, 0], [40, 0], [40, 30], [0, 30]];
   const { points, lines } = polygon(m, t, corners);
   points.forEach((p, i) => fix(m, p, [...corners[i], 0], t.name));
+  // The line across, past both long edges, with a point held on it and on each
+  // edge where it crosses (bug 88: a cut keeps no points, so the Ts that make
+  // each half a loop of real points are the person's own).
   const across = () => {
     const ends = [t.at(15, -10), t.at(15, 40)].map((w) => m.addPoint(w).name);
     ends.forEach((p, i) => { onPlane(m, p, t.name); fix(m, p, [15, i === 0 ? -10 : 40, 0], t.name); });
-    return m.addLine(ends[0], ends[1]).name;
+    const line = m.addLine(ends[0], ends[1]).name;
+    const ts = [t.at(15, 0), t.at(15, 30)].map((w, i) => {
+      const p = m.addPoint(w).name;
+      pointOnLine(m, p, lines[i === 0 ? 0 : 2]);
+      pointOnLine(m, p, line);
+      return p;
+    });
+    return { line, ts };
   };
   assert.equal(m.solve().solved, true);
   return { m, t, points, lines, across };
 }
 
-test("regen after a line is drawn across: the crossings made points, the corners beyond the line released with their twins and walls — and a relation on one of those walls with them — the surviving edges' twins re-pointed, not remade", async () => {
+// A line drawn across the plate once split its profile by itself (the crossings
+// made points, the half with the member kept); a region is inside the drawing's
+// closed loops now (bug 88), and the plate's four sides still close, so the
+// solid stays whole until a step says which half — `subtract` of the other.
+test("the right half subtracted after a line is drawn across: the corners beyond the line released with their twins and walls — and a relation on one of those walls with them — the surviving edges' twins re-pointed, not remade; the Ts the person's points", async () => {
   await loadKernel();
   const { m, t, points, lines, across } = plate();
   const [l1, l2, l3, l4] = lines;
@@ -397,18 +411,20 @@ test("regen after a line is drawn across: the crossings made points, the corners
   const [gone, stays] = [wallOf(points[1]), wallOf(points[0])];
   const onGone = dist(m, ...m.line(gone).refs as [string, string], 10);
   const onStays = dist(m, ...m.line(stays).refs as [string, string], 10);
-  const twins = { bottom: e1.twins[0][0], right: e1.twins[0][1], top: e1.twins[0][2], left: e1.twins[0][3] };
-  const line = across();
+  const twins = { bottom: e1.twins[0][0]!, right: e1.twins[0][1]!, top: e1.twins[0][2]!, left: e1.twins[0][3]! };
+  const { line, ts: [x1, x2] } = across();
   assert.equal(m.solve().solved, true);
-
+  const before = structuredClone(m.featureOf("e1"));
   regen(m, "e1");
+  assert.deepEqual(m.featureOf("e1"), before, "the plate's region is still inside its four sides: a regen changes nothing");
+
+  subtract(m, e1.region!, l2); // the right half: only it has the right side
   const f = m.featureOf("e1", "extrude");
   const outer = f.loops[0];
   // The left half now: the bottom and top edges as far as the line, the line between them, the left side.
   assert.deepEqual(outer.map((x) => (typeof x === "string" ? x : x.name)), [l1, line, l3, l4]);
-  const x1 = (outer[0] as { to: string }).to, x2 = (outer[2] as { from: string }).from;
   assert.deepEqual(outer, [{ name: l1, from: points[0], to: x1 }, { name: line, from: x1, to: x2 }, { name: l3, from: x2, to: points[3] }, l4]);
-  for (const x of [x1, x2]) assert.ok(f.owns.includes(x), `${x} made and owned`);
+  for (const x of [x1, x2]) assert.ok(!f.owns.includes(x) && f.names.includes(x), `${x} is the person's, named and not owned`);
   assert.ok(near(local(t, m.coords(x1)), [15, 0, 0]) && near(local(t, m.coords(x2)), [15, 30, 0]));
   // The corners beyond the line, with their twins and walls, and what was on them.
   for (const p of [points[1], points[2]]) assert.equal(twinOver(m, f.depth, p), undefined, `${p} has left the profile`);
@@ -416,13 +432,15 @@ test("regen after a line is drawn across: the crossings made points, the corners
   assert.ok(m.entities.has(stays) && m.relations.has(onStays), "a surviving corner's wall, and the relation on it");
   assert.ok(!m.entities.has(twins.right), "the right side's twin went with it");
   // The bottom and top edges' twins are the same entities, re-pointed at the crossings' twins.
-  assert.deepEqual(f.twins[0][0], twins.bottom);
-  assert.deepEqual(f.twins[0][2], twins.top);
+  assert.deepEqual(f.twins[0][0]!, twins.bottom);
+  assert.deepEqual(f.twins[0][2]!, twins.top);
   assert.deepEqual(m.line(twins.bottom).refs, [twinOver(m, f.depth, points[0]), twinOver(m, f.depth, x1)]);
   assert.equal(f.walls.length, 4);
   assert.equal(m.solve().solved, true);
   lidAt(m, t, f.depth, 10);
-  assert.deepEqual(m.journal.at(-1), { op: "regen", args: ["e1", [["e1", f.loops]]] });
+  const last = m.journal.at(-1)!;
+  assert.equal(last.op, "subtract");
+  assert.deepEqual(last.args[3], [["e1", f.loops]], "the step carries the regeneration it made, resolved");
 
   // The file names the points, never the keys, and reopens to itself.
   const once = save(m);
@@ -439,7 +457,7 @@ test("save, open, save is byte-identical with a fillet after an extrude, a set, 
   const { m, t, lines } = rectangle();
   const e1 = m.featureOf(extrude(m, lines[0], 20), "extrude");
   m.solve();
-  const boss = m.featureOf(extrude(m, e1.twins[0][2], 4, t.name), "extrude");
+  const boss = m.featureOf(extrude(m, e1.twins[0][2]!, 4, t.name), "extrude");
   m.solve();
   fillet(m, lines[0], lines[1], 8);
   m.solve();
@@ -474,7 +492,7 @@ test("undo of the fillet is one step and brings the four-cornered lid back", asy
   const undone = open(before);
   const f = undone.featureOf("e1", "extrude");
   assert.deepEqual(f.loops, [lines]);
-  assert.deepEqual(f.twins[0].map((n) => undone.entities.get(n)?.kind), ["line", "line", "line", "line"]);
+  assert.deepEqual((f.twins[0] as string[]).map((n) => undone.entities.get(n)?.kind), ["line", "line", "line", "line"]);
   assert.equal(f.walls.length, 4);
   assert.equal(save(undone, false), before);
 });

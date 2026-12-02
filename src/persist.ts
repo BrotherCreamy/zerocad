@@ -25,7 +25,7 @@ import * as geom from "./relations/geometry.ts";
 import { measure } from "./relations/measure.ts";
 import { faceRef } from "./relations/solidref.ts";
 import { isFullTurn } from "./relations/revolution.ts";
-import { REPOINTED, construction, extrude, featuresOnProfile, fillet, hole, regen, revolve, set, setEnd, unhole } from "./operations.ts";
+import { REPOINTED, construction, extrude, featuresOnProfile, fillet, hole, regen, revolve, set, setEnd, settleSignature, takeDropped, unhole } from "./operations.ts";
 import * as grouping from "./groups.ts";
 import type { ToolSource } from "./toolsource.ts";
 import { freshName, planeTranslation } from "./planetranslation.ts";
@@ -301,7 +301,30 @@ export const FORMAT = "neocad-model";
  * with, so an older file replays to exactly the solids it was saved with
  * (`test/explicitregions.test.ts` opens one written by the build before).
  */
-export const VERSION = 25;
+export const VERSION = 26;
+// 26 (docs/plans/cut-keeps-no-points.md, bug 88): **a cut keeps no points of
+// its own, and a region is a signature.** A `region` entry carries a fifth
+// argument, the loops of the drawing its face was inside and outside of when
+// it was made — `region("l6", "origin", ["l6", "c1"], [36, 0], { inside:
+// [["c1"], ["l5", "l6", "l7", "l8"]], outside: [] })` — which is what the
+// region *is* from then on; a replay is handed it and finds nothing. An
+// `extrude` or `revolve` entry writes a crossing of its profile as `null`
+// (`{"name": "c1", "from": null, "to": null}`) where a 25 wrote the name of
+// the point it made there, held on both edges — the points that pinned the
+// owner's circle to his plate's edge. A 25 build handed a 26 file would make
+// a point called "null"... it would refuse at the step, in words, which is
+// what a version is for.
+//
+// Going the other way **a 25 file opens into today's model**: every
+// `extrude`/`revolve` entry of it is given expansion 11 (as 9 and 10 are
+// written into older ones), which makes the points it made under the names
+// the file's later entries hold and then takes them away again
+// (operations.ts, `unmaterialise`); a later entry that named one of them is
+// left out and said (`lastOpen().dropped`), and the file opens. Its regions
+// have no signature until the saved drawing is back, when each is read off
+// the face the entry names, at the point it names where it has one, and
+// written into the entry (`settleSignature`). The owner's two files — the
+// lens fixture and the oracle's recipes — open and build the same volumes.
 // 25 (docs/plans/pull-and-press.md): **a region made by a press remembers
 // where it was pressed** (bug 87). A `region` entry may carry a fourth
 // argument, the point pressed in the region's own plane — `region("l6",
@@ -722,6 +745,19 @@ function translate(model: Model, entry: JournalEntry, version: number): JournalE
       && !(typeof entry.args[2] === "number" && isFullTurn(entry.args[2]))) {
     return { op: "revolve", args: [...entry.args, 9] };
   }
+  // A feature from before 26 made a point at every crossing of its profile
+  // (see `VERSION`): expansion 11, written in, so it is made that way again —
+  // under the names the file's later entries hold — and then taken away.
+  // (A partial revolve of a file before 13 is left to `framelessCurves`, which
+  // writes in the expansion it was made by, 10, and the frames it turned.)
+  if ((entry.op === "extrude" || entry.op === "revolve") && version < 26
+      && !(entry.op === "revolve" && version < 13 && !(typeof entry.args[2] === "number" && isFullTurn(entry.args[2])))) {
+    const at = entry.op === "extrude" ? 4 : 5;
+    const args = [...entry.args];
+    if (args.length === at) args.push(11);
+    else if (args.length > at && args[at] == null) args[at] = 11;
+    if (args.length !== entry.args.length || args[at] !== entry.args[at]) return { op: entry.op, args };
+  }
   if (entry.op === "addFrame" && version < 5) {
     const [origin, xref, name] = entry.args;
     return { op: "addFrame", args: [origin ?? null, xref ?? null, null, name ?? null] };
@@ -1094,7 +1130,7 @@ function framelessCurves(model: Model, version: number, lift: boolean, following
         f.loops.forEach((loop, i) => loop.forEach((m, j) => {
           const twin = f.twins[i]?.[j];
           const base = legacyOf(memberName(m));
-          if (twin === undefined || base === undefined) return;
+          if (twin == null || base === undefined) return;
           twinFrames.set(twin, lid !== undefined && base === f.frame ? lid : base);
         }));
       }
@@ -1175,6 +1211,11 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
   const missingOps = new Set(missing.flatMap((m) => m.ops));
   const gone = new Set<string>();
   let skipped = 0;
+  // **What an old file's features had taken away** (see `VERSION`, 26): the
+  // points a feature made at its profile's crossings and everything on them,
+  // and each later entry of the file that named one, left out and said.
+  const dropped: string[] = [];
+  const takenAway = new Set<string>();
   const leaveOut = (step: JournalEntry) => {
     skipped++;
     const names = (v: unknown): void => {
@@ -1213,6 +1254,16 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
         // as installed (null when it was left out).
         const exec = (step: JournalEntry): Ran => {
           if (missing.length && (missingOps.has(step.op) || mentionsGone(step.args))) { leaveOut(step); return { out: undefined, entry: null }; }
+          // An entry that names what an earlier feature's conversion took away
+          // (`takeDropped`): a relation or a dimension on a point a cut made at
+          // a crossing, a deletion of its twin. Left out, and said.
+          if (takenAway.size && mentionsGone(step.args)) {
+            leaveOut(step);
+            const named = [...takenAway].filter((n) => mentionsGone([n]) && JSON.stringify(step.args).includes(JSON.stringify(n)));
+            dropped.push(`step ${i + 1}, ${step.op}(${step.args.map((a) => JSON.stringify(a)).join(", ")}) left out: it names ${named.join(", ") || "a point a cut made at a crossing"}, `
+              + "which a cut no longer makes (docs/plans/cut-keeps-no-points.md)");
+            return { out: undefined, entry: null };
+          }
           const fn = table.get(step.op);
           if (!fn) throw new Error(`step ${i + 1}: "${step.op}" is not something a model file may do`);
           let out: unknown;
@@ -1224,6 +1275,17 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
           } catch (e) {
             if (missing.length) { leaveOut(step); return { out: undefined, entry: null }; }
             throw where(e);
+          }
+          for (const n of takeDropped(model)) { takenAway.add(n); gone.add(n); }
+          // An old feature's 11, written in on the way in (`translate`), is
+          // today's once its points are taken away again — the entry then
+          // means what it did, and says so like a new one (see `VERSION`, 26).
+          if ((step.op === "extrude" || step.op === "revolve") && typeof out === "string" && model.features.get(out)?.expansion === 12) {
+            const at = step.op === "extrude" ? 4 : 5;
+            if (step.args[at] === 11) {
+              if (step.args.length === at + 1) step.args.splice(at, 1);
+              else step.args[at] = null;
+            }
           }
           const installed = { op: step.op, args: step.args };
           replayed.push(installed);
@@ -1301,6 +1363,11 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
   // An old file's curves, facing their frames as the file drew them and held
   // there by a `par` each, written at the end (see `VERSION`).
   frameless.settle();
+  // An old file's regions, each given its signature off the saved drawing
+  // where it has the face (see `VERSION`, 26), and its entry rewritten to
+  // carry it. One whose face is not there yet (a file saved before its circle
+  // settled onto its face) is read at the first read that finds it.
+  if (saved.version < 26) for (const r of model.regions.values()) settleSignature(model, r.name);
   // An old file's holes and islands, told apart where the saved drawing has them.
   regions.settle();
   // An old file's through-all ends (before 23, see `VERSION`): each far side
@@ -1318,18 +1385,20 @@ export function fromSaved(saved: SavedModel, dim?: number, how: { regions?: bool
     }
   }
 
-  last = { missing, skipped };
+  last = { missing, skipped, dropped };
   return model;
 }
 
-let last: { missing: SavedModuleUse[]; skipped: number } = { missing: [], skipped: 0 };
+let last: { missing: SavedModuleUse[]; skipped: number; dropped: string[] } = { missing: [], skipped: 0, dropped: [] };
 
 /**
  * What the last open left out: the modules the file needs that are not loaded
- * here, and how many of its steps were not replayed for want of them. Empty
- * for every file that needs nothing this device lacks.
+ * here, and how many of its steps were not replayed for want of them — and,
+ * for a file from before 26, each later entry that named a point a cut had
+ * made at a crossing, in words (see `VERSION`). Empty for every file that
+ * needs nothing this device lacks and made no such point.
  */
-export function lastOpen(): { missing: SavedModuleUse[]; skipped: number } {
+export function lastOpen(): { missing: SavedModuleUse[]; skipped: number; dropped: string[] } {
   return last;
 }
 

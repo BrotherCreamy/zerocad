@@ -109,13 +109,13 @@ test("regen with a loop drawn inside since the extrude leaves it out — the rec
 test("a fillet on an outline corner keeps the recorded holes and adds none", async () => {
   const { m, name } = await plate([circle("h1", 10, 15, 4), holed("h1"), circle("h2", 28, 15, 3)]);
   const [h1, l1, l2] = [await name("h1"), await name("l1"), await name("l2")];
-  const twin = m.featureOf("e1").twins[1][0];
+  const twin = m.featureOf("e1").twins[1][0]!;
   fillet(m, l1, l2, 5);
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude");
   assert.equal(f.loops[0].length, 5, "the outline rounded");
   assert.deepEqual(f.loops.slice(1), [[h1]], "the hole kept, the circle drawn since left out");
-  assert.equal(f.twins[1][0], twin, "the hole's twin is the one it had");
+  assert.equal(f.twins[1][0]!, twin, "the hole's twin is the one it had");
 });
 
 test("a recorded hole whose loop has gone is filled by regen, and the command line says so", async () => {
@@ -149,7 +149,7 @@ test("hole adds the loop a member is in, unhole takes it out — each one entry,
   assert.deepEqual(m.journal.at(-1), { op: "subtract", args: ["rg1", h, [h], [["e1", [outline, [h]]]]] });
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "extrude");
-  const tw = m.circle(f.twins[1][0]);
+  const tw = m.circle(f.twins[1][0]!);
   assert.ok(Math.abs(m.coords(tw.center)[2] - 12) < 1e-9 && Math.abs(m.radius(tw.name) - 5) < 1e-9, "a twin rim on the lid");
   const lid = featureFaces(m, f, ABOVE.scale).find((x) => x.kind === "lid")!;
   assert.equal(lid.outlines.length, 2, "the lid carries the hole");
@@ -237,7 +237,7 @@ test("revolve takes a hole the same way: turned, it is a tunnel round the axis",
   assert.equal(m.solve().solved, true);
   const f = m.featureOf("e1", "revolve");
   assert.deepEqual(f.loops.slice(1), [[h]]);
-  assert.equal(m.entities.get(f.twins[1][0])?.kind, "circle", "a twin rim on the end face");
+  assert.equal(m.entities.get(f.twins[1][0]!)?.kind, "circle", "a twin rim on the end face");
   assert.ok(faces().length > before, "the tunnel's surface is drawn");
   assert.equal(open(save(m)).featureOf("e1").loops.length, 2);
 });
@@ -247,7 +247,7 @@ test("revolve takes a hole the same way: turned, it is a tunnel round the axis",
 test("deleting a hole's circle fills it: the solid survives, its hole's rim goes — journalled as the region losing it, then the deletion", async () => {
   const { m, name } = await plate([circle("h", 10, 15, 4), holed("h")]);
   const h = await name("h");
-  const rim = m.featureOf("e1").twins[1][0];
+  const rim = m.featureOf("e1").twins[1][0]!;
   const n = m.journal.length;
   const removed = del(m, h);
   assert.ok(m.features.has("e1"), "the solid survives");
@@ -375,7 +375,7 @@ test("the menu: Add as hole on a loop inside an outline, Remove hole on a hole, 
   assert.deepEqual(items(c), [["Add as hole to e1", `hole("e1", "${c}")`]]);
   assert.deepEqual(items(h), [["Remove hole from e1", `unhole("e1", "${h}")`], ["Edit e1", 'edit("e1")']]);
   assert.deepEqual(items(l2), [["Edit e1", 'edit("e1")']], "an outline member: no hole item");
-  const tw = m.featureOf("e1").twins[0][0];
+  const tw = m.featureOf("e1").twins[0][0]!;
   assert.deepEqual(items(tw), [["Edit e1", 'edit("e1")']], "a piece the feature made");
 });
 

@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model } from "../src/model.ts";
 import { onPlane } from "../src/relations/basic.ts";
+import { pointOnLine } from "../src/relations/geometry.ts";
 import { add, extrude, fillet, hole as holeOp, region, revolve, subtract } from "../src/operations.ts";
 import { FACE_DARK, FACE_LIGHT, SOLID_EDGE, faceColour, faceRGB, facesToDraw, featureFaces, loopOutlines, visibleFaces, type Face } from "../src/faces.ts";
 import { arcSegments } from "../src/arcgeom.ts";
@@ -88,7 +89,7 @@ test("seen from straight above only the lid is drawn — square on, at full shad
   assert.equal(drawn.length, 1);
   assert.equal(drawn[0].kind, "lid");
   assert.equal(drawn[0].shade, 1);
-  const lid = m.featureOf(f.name, "extrude").twins[0].map((l) => m.line(l).refs[0]);
+  const lid = m.featureOf(f.name, "extrude").twins[0].map((l) => m.line(l!).refs[0]);
   const want = lid.map((p) => worldToScreen(ABOVE, m.coords(p)));
   for (const p of want) assert.ok(drawn[0].outlines[0].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-9));
 });
@@ -249,12 +250,26 @@ test("loopOutlines walks a loop closed whatever direction its members run", asyn
 // --- the tool ----------------------------------------------------------------------
 
 /** A rectangle with a line across it, flat on the kernel-aligned frame: two regions (loops.ts). */
-function split(): { m: Model; lines: string[]; across: string } {
+/**
+ * A 40 × 30 rectangle with a line across it at x = 15 past both long edges,
+ * and a point held on the line and on each edge where they cross — the Ts
+ * that make each half a loop of real points (bug 88: a cut keeps no points,
+ * so the Ts are the person's; without them each half is a region by its
+ * side of the line, which these tests of the split-face tools do not need).
+ */
+function split(): { m: Model; lines: string[]; across: string; ts: string[] } {
   const m = new Model(3);
   axisFrame(m);
   const pts = [[0, 0, 0], [40, 0, 0], [40, 30, 0], [0, 30, 0]].map((c) => m.addPoint(c).name);
   const lines = pts.map((p, i) => m.addLine(p, pts[(i + 1) % 4]).name);
-  return { m, lines, across: m.addLine(m.addPoint([15, -10, 0]).name, m.addPoint([15, 40, 0]).name).name };
+  const across = m.addLine(m.addPoint([15, -10, 0]).name, m.addPoint([15, 40, 0]).name).name;
+  const ts = [[15, 0, 0], [15, 30, 0]].map((c, i) => {
+    const p = m.addPoint(c).name;
+    pointOnLine(m, p, lines[i === 0 ? 0 : 2]);
+    pointOnLine(m, p, across);
+    return p;
+  });
+  return { m, lines, across, ts };
 }
 
 /** Two crossing circles, r = 10 and 12 apart: two crescents and a lens. */
@@ -346,7 +361,7 @@ test("the extrude tool: hovering inside outlines the face, a click there picks i
   assert.deepEqual(f.loops, [lines], "between the outline and the hole: the outline's face, the circles inside it drawn and no more");
   assert.ok(hole && island);
   assert.deepEqual(m.journal.slice(-2), [
-    { op: "region", args: [lines[0], "f", lines] },
+    { op: "region", args: [lines[0], "f", lines, null, { inside: [[...lines].sort()], outside: [] }] },
     { op: "extrude", args: ["rg1", 12, "f", [lines]] },
   ]);
 });
@@ -397,9 +412,9 @@ test("a click on no region is refused out loud and the tool stays armed — and 
   assert.throws(() => new ExtrudeTool(toolCtx(m, ABOVE)).onDown({ world: [80, 80, 0], screen: outside }), /\{tap\} inside a closed outline/);
 });
 
-test("on a split region the extrude tool outlines the half under the cursor, and a click and a confirm extrude that half — the crossings made points first", async () => {
+test("on a split region the extrude tool outlines the half under the cursor, and a click and a confirm extrude that half — nothing made, the Ts the person's points", async () => {
   await loadKernel();
-  const { m, lines, across } = split();
+  const { m, lines, across, ts } = split();
   const log: string[] = [];
   const ctx = toolCtx(m, ABOVE, {}, log);
   const tool = new ExtrudeTool(ctx);
@@ -431,22 +446,26 @@ test("on a split region the extrude tool outlines the half under the cursor, and
   assert.deepEqual(log, []);
   const f = m.featureOf("e1", "extrude");
   assert.equal(m.journal.length, journal + 2, "two entries: the half's region, and the extrude on it");
-  // The two crossings became the first two points made, held on the edges
-  // through them; the journal names them, never the keys.
-  const made = f.owns.filter((n) => m.entities.get(n)?.kind === "point").slice(0, 2);
+  // The profile runs between the person's Ts; the extrude makes no point, and
+  // the journal names the Ts, never a crossing's key.
+  assert.deepEqual(f.owns.filter((n) => m.entities.get(n)?.kind === "point" && ts.includes(n)), []);
   const entry = JSON.stringify(m.journal.at(-1));
   assert.ok(!entry.includes("×"), entry);
   // Named by the one member only this half has, whole — the right edge —
-  // which is the shortest call a user could have typed for it.
-  assert.deepEqual(m.journal.at(-2), { op: "region", args: [lines[1], "f", [lines[0], lines[1], lines[2], across]] });
+  // which is the shortest call a user could have typed for it; with the
+  // signature read where it was pressed: inside the right half's loop,
+  // outside the left half's, which shares three of its edges.
+  const names = (l: string[]) => [...l].sort();
+  assert.deepEqual(m.journal.at(-2), {
+    op: "region",
+    args: [lines[1], "f", [lines[0], lines[1], lines[2], across], null,
+      { inside: [names([lines[0], lines[1], lines[2], across])], outside: [names([lines[0], lines[2], lines[3], across])] }],
+  });
   assert.deepEqual(m.journal.at(-1), {
     op: "extrude",
-    args: ["rg1", 10, "f", [[{ name: lines[0], from: made[0], to: m.line(lines[0]).refs[1] }, lines[1],
-      { name: lines[2], from: m.line(lines[2]).refs[0], to: made[1] }, { name: across, from: made[0], to: made[1] }]]],
+    args: ["rg1", 10, "f", [[{ name: lines[0], from: ts[0], to: m.line(lines[0]).refs[1] }, lines[1],
+      { name: lines[2], from: m.line(lines[2]).refs[0], to: ts[1] }, { name: across, from: ts[0], to: ts[1] }]]],
   });
-  for (const [p, x, y] of [[made[0], 15, 0], [made[1], 15, 30]] as const) {
-    assert.ok(Math.hypot(...m.coords(p).map((c, i) => c - [x, y, 0][i])) < 1e-9, `${p} at the crossing`);
-  }
 });
 
 test("hovering from a crescent to the lens to the other crescent redraws each time: three regions of parts of the same two circles", async () => {
@@ -582,7 +601,7 @@ test("turned a quarter: the start cap faces back against the sweep, the end cap 
   assert.ok(near(end.normal, [-1, 0, 0], 1e-12));
   assert.equal(faces.filter((x) => x.kind !== "wall").length, 2);
   for (const w of faces.filter((x) => x.kind === "wall")) assert.ok(near(w.normal, washerOut(w), 1e-9), washerWall(w));
-  const twins = f.twins[0].flatMap((l) => m.line(l).refs).map((p) => m.coords(p));
+  const twins = (f.twins[0] as string[]).flatMap((l) => m.line(l).refs).map((p) => m.coords(p));
   for (const p of end.outlines[0]) assert.ok(twins.some((q) => near(p, q, 0)), "the end cap is the twins, exactly");
   const lastRing = faces.filter((x) => x.kind === "wall").flatMap((w) => w.outlines[0]).filter((p) => Math.abs(p[0]) < 1e-9 && p[2] < 0);
   for (const p of lastRing) assert.ok(twins.some((q) => near(p, q, 0)), "the walls meet the end face on its own points");
@@ -708,7 +727,7 @@ test("the revolve tool: a click inside a region, then on a frame's +y arm — re
   assert.equal(ctx.finished, true, "a confirm releases the tool, as Onshape's ✓ closes its dialog");
   assert.equal(ctx.solves, 1);
   assert.deepEqual(m.journal.slice(-2), [
-    { op: "region", args: [lines[0], "f", lines] },
+    { op: "region", args: [lines[0], "f", lines, null, { inside: [[...lines].sort()], outside: [] }] },
     { op: "revolve", args: ["rg1", "f.y", 1.5, "f", [lines]] },
   ]);
 });
@@ -790,7 +809,7 @@ test("a box's edges are its twelve: every face's sides, and nothing a quad's dia
   const { m, lines, f } = box();
   const faces = featureFaces(m, f, 4);
   const want = new Set<string>();
-  for (const l of [...lines, ...f.twins.flat(), ...f.walls]) {
+  for (const l of [...lines, ...(f.twins.flat() as string[]), ...f.walls]) {
     const [a, b] = m.line(l).refs.map((p) => m.coords(p));
     want.add(segmentKey(a, b));
   }

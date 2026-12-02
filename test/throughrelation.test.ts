@@ -60,7 +60,7 @@ function floating(): { m: Model; base: string[]; lid: string[]; cut: string; rim
   dist(m, pts[1], pts[2], 60);
   const e1 = extrude(m, lines[0], 10);
   m.solve();
-  const lid = m.featureOf(e1, "extrude").twins[0].map((l) => m.line(l).refs[0]);
+  const lid = m.featureOf(e1, "extrude").twins[0].map((l) => m.line(l!).refs[0]);
   const c = m.addPoint([50, 30, 30]).name;
   const circle = m.addCircle(c, 5, [0, 0, 1]).name;
   // Facing the way it was drawn, as a circle the tools draw on a plane is held
@@ -69,7 +69,7 @@ function floating(): { m: Model; base: string[]; lid: string[]; cut: string; rim
   parallel(m, circle, "origin.z");
   const cut = extrude(m, circle, -1, { mode: "cut", into: e1, end: "through" });
   assert.ok(m.solve().solved);
-  const rim = m.featureOf(cut, "extrude").twins[0][0];
+  const rim = m.featureOf(cut, "extrude").twins[0][0]!;
   return { m, base: pts, lid, cut, rim, plate: e1 };
 }
 
@@ -107,7 +107,7 @@ test("fault 2, the Jacobian: a row of a through cut names the far side's variabl
   const e2 = extrude(m, circleOn(m, top, onTop(p, 50, 30), 5, p.t.uz), -1, { mode: "cut", end: "through" });
   assert.ok(m.solve().solved);
   const f = m.featureOf(e2, "extrude");
-  const lidVars = new Set(m.point((m.entities.get(f.twins[0][0]) as { center: string }).center).varIndices);
+  const lidVars = new Set(m.point((m.entities.get(f.twins[0][0]!) as { center: string }).center).varIndices);
   const plateVars = new Set([...p.base, ...p.lid].flatMap((q) => m.point(q).varIndices));
   const both = m.problem.handles().filter((h) => {
     const vars = m.problem.varsOf(h);
@@ -115,7 +115,7 @@ test("fault 2, the Jacobian: a row of a through cut names the far side's variabl
   });
   assert.ok(both.length > 0, "some row reads the cut's lid and the plate together — it depends on both and says so");
   // The lid stands on the far face, not past it: the plate's base, T below its top.
-  const lidAt = dot(sub(m.coords((m.entities.get(f.twins[0][0]) as { center: string }).center), p.t.at(0, 0, 0)), p.t.uz);
+  const lidAt = dot(sub(m.coords((m.entities.get(f.twins[0][0]!) as { center: string }).center), p.t.at(0, 0, 0)), p.t.uz);
   assert.ok(Math.abs(lidAt) < 1e-6, `the lid on the plate's base: ${lidAt} (the plate is ${T} thick)`);
 });
 
@@ -177,7 +177,7 @@ function pocketOn(m: Model, p: Plate, top: string, at: [number, number][]): stri
 const height = (m: Model, p: Plate, point: string) => dot(sub(m.coords(point), p.t.at(0, 0, 0)), p.t.uz);
 /** The first point of a feature's lid: a rim's centre, a line's first end. */
 function lidPoint(m: Model, feature: string): string {
-  const t = m.entities.get(m.featureOf(feature, "extrude").twins[0][0])!;
+  const t = m.entities.get(m.featureOf(feature, "extrude").twins[0][0]!)!;
   return t.kind === "circle" || t.kind === "arc" ? t.center : (t as { refs: string[] }).refs[0];
 }
 /** A feature's chord in the plate's frame: across, across, along. */
@@ -466,7 +466,7 @@ test("a slanted far side: the farthest vertex is taken; turned until another is 
   const { e1, pts } = slanted(m, t, 30, 10);
   // A circle on the block's top face (v = 20), cut down the frame's −y through all.
   const f1 = m.featureOf(e1, "extrude");
-  const topLine = f1.loops[0][2] as string, topTwin = f1.twins[0][2];
+  const topLine = f1.loops[0][2] as string, topTwin = f1.twins[0][2]!;
   const [a, b] = m.line(topLine).refs, [a2] = m.line(topTwin).refs;
   const plane = `${a}.${b}.${a2}`;
   const c = m.addPoint(t.at(30, 20, 20)).name;
@@ -511,7 +511,7 @@ test("a regeneration chooses the far point again: the block it goes through rege
   const t = tiltedFrame(m);
   const { e1, pts } = slanted(m, t, 30, 10);
   const f1 = m.featureOf(e1, "extrude");
-  const topLine = f1.loops[0][2] as string, topTwin = f1.twins[0][2];
+  const topLine = f1.loops[0][2] as string, topTwin = f1.twins[0][2]!;
   const [a, b] = m.line(topLine).refs, [a2] = m.line(topTwin).refs;
   const plane = `${a}.${b}.${a2}`;
   const c = m.addPoint(t.at(30, 20, 20)).name;
@@ -646,14 +646,14 @@ test("up to face: held on a parallel face both ways; refused in words on a slant
   // come: the same block, its base let off the frame.
   for (const q of bp) del(m, m.relationsNaming(q).find((x) => x.op === "onPlane")!.name);
   assert.ok(m.solve().solved);
-  const lidOfBlock = (m.featureOf(block, "extrude").twins[0].map((l) => m.line(l).refs[0]))[0];
+  const lidOfBlock = (m.featureOf(block, "extrude").twins[0].map((l) => m.line(l!).refs[0]))[0];
   const blockWas = height(m, p, lidOfBlock);
   assert.ok(drag(m, lidPoint(m, e3), p.t.uz.map((c) => 5 * c)));
   assert.ok(height(m, p, lidOfBlock) - blockWas > 2.5, `the block's lid came with the boss's: ${height(m, p, lidOfBlock) - blockWas}`);
   // A free body pulled by one corner of its lid comes turning, as the plate
   // did in the first test: the boss's lid is on the block's lid, wherever
   // that plane now is, and the block is still the block.
-  const blockLid = m.featureOf(block, "extrude").twins[0].map((l) => m.line(l).refs[0]);
+  const blockLid = m.featureOf(block, "extrude").twins[0].map((l) => m.line(l!).refs[0]);
   const blockBase = m.featureOf(block, "extrude").loops[0].map((l) => m.line(l as string).refs[0]);
   const [A, B, C] = blockLid.map((q) => m.coords(q));
   const n = unit(cross(sub(B, A), sub(C, A)));

@@ -26,7 +26,7 @@ import { readFile } from "node:fs/promises";
 import { ensureKernelLoaded } from "../src/kernel/problem.ts";
 import { Model, parseFaceName, referentOf, referentsOf } from "../src/model.ts";
 import { dist, fix, onPlane } from "../src/relations/basic.ts";
-import { equalLength, parallel } from "../src/relations/geometry.ts";
+import { equalLength, parallel, pointOnLine } from "../src/relations/geometry.ts";
 import { among, amongSet, isAmongOp } from "../src/relations/among.ts";
 import { join, leave, relate } from "../src/among.ts";
 import { measure, measured } from "../src/relations/measure.ts";
@@ -398,6 +398,21 @@ function block() {
   return { m, s, e, pts, ls };
 }
 
+/**
+ * A line across the block at x = 30, its ends held on the bottom and top
+ * edges (bug 88): a trim of the bottom edge back to it then leaves the left
+ * half closed as a loop of real points, which is what the solid's region can
+ * be read on. With free ends the half is bounded by a crossing, and a cut
+ * keeps no points, so no loop closes round it; the trim's regions would wait
+ * for the far edge to be trimmed too (TODO.md, decisions needed).
+ */
+function acrossBlock(m: Model, s: Record<string, (...a: unknown[]) => unknown>, ls: string[]): string {
+  const [a, b] = [s.pt(30, 0, 0) as string, s.pt(30, 40, 0) as string];
+  pointOnLine(m, a, ls[0]);
+  pointOnLine(m, b, ls[2]);
+  return s.ln(a, b) as string;
+}
+
 const offFace = (m: Model, face: string, q: number[]) => {
   const pl = planeNow(m, face)!;
   return Math.abs(dotN(sub(q, pl.p), pl.n));
@@ -503,7 +518,7 @@ test("a point held on a wall stays on that wall through a fillet, a chamfer and 
     const { m, s, e, ls } = block();
     const p = m.addPoint([-6, 22, 9]).name;
     onPlane(m, p, `${e}:${ls[3]}`);
-    s.ln(s.pt(30, -10, 0), s.pt(30, 50, 0));
+    acrossBlock(m, s, ls);
     solved(m);
     trim(m, ls[0], [45, 0, 0]);
     solved(m);
@@ -570,7 +585,7 @@ test("a wall whose line has left the profile is still read — a solve never mee
   const { m, s, e, ls } = block();
   const p = m.addPoint([66, 22, 9]).name;
   const r = onPlane(m, p, `${e}:${ls[1]}`); // l2's wall, x = 60
-  s.ln(s.pt(30, -10, 0), s.pt(30, 50, 0));
+  acrossBlock(m, s, ls);
   solved(m);
   trim(m, ls[0], [45, 0, 0]); // the profile is the left half: l2 bounds it no longer
   assert.ok(m.entities.has(ls[1]) && !m.features.get(e)!.loops[0].includes(ls[1]));
@@ -676,7 +691,7 @@ test("a format-19 file's stars reopen as the separate relations they were, and i
   const text = await fixture("review-relations-v19.neocad.json");
   const was = JSON.parse(await fixture("review-relations-v19.geometry.json")) as Geometry;
   assert.equal(JSON.parse(text).version, 19);
-  assert.equal(VERSION, 25);
+  assert.equal(VERSION, 26);
   const m = open(text);
   // Every point where that build had it, before and after a solve.
   const worst = () => Math.max(...Object.entries(was.points).map(([p, at]) => len(sub(m.coords(p), at))));
@@ -719,7 +734,7 @@ test("a format-19 file's stars reopen as the separate relations they were, and i
   assert.equal(gone.filter((n) => copy.relations.has(n) === false && /^r/.test(n)).length, 6, "three pars and three eqs went with the first line");
   // Re-saved: the current version, no place left in it, and the same again from there.
   const saved = save(m);
-  assert.equal(JSON.parse(saved).version, 25);
+  assert.equal(JSON.parse(saved).version, 26);
   assert.ok(!/"e\d+\.m\d+"/.test(saved), "no wall is written by its place");
   assert.equal(save(open(saved)), saved, "stable");
   const twice = open(saved);

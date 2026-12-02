@@ -77,6 +77,8 @@ import { arcPoint, arcSamples, arcSegments, frameReach, portionAngles } from "./
 import { curveFrame, curvePath, featurePlane, planeAxes } from "./curveplane.ts";
 import { domain, pointAt, sampleParams } from "./bspline.ts";
 import { axisReader, turnMatrix } from "./relations/revolution.ts";
+import { extrusionChord, lidReach } from "./relations/extrusion.ts";
+import { featureOutline } from "./regions.ts";
 import { depth, viewAxes, worldToScreen, type View } from "./view.ts";
 import { cross3, dot3, lift3, sub3, unit3 } from "./vec3.ts";
 
@@ -325,15 +327,18 @@ export function featureFaces(model: Model, f: FeatureEntry, scale: number): Face
 /**
  * A portion of a feature's profile, in its entity's own direction: the line
  * between its two points, or the part of the arc or circle between them,
- * sampled as drawn. Read off where the two points are **now** — never off a
- * span found earlier, which is a snapshot (see loops.ts) — so the cap and the
- * walls stop exactly at the points the twins and walls stand on, however the
- * geometry has moved since. Null when it cannot be laid out.
+ * sampled as drawn. Read off where the two points are **now** where both are
+ * points, so the cap and the walls stop exactly at the points the twins and
+ * walls stand on, however the geometry has moved since; and off its `span`
+ * where an end is a crossing — a span the outline was read with this very
+ * frame (regions.ts, `featureOutline`), never one found earlier. Null when it
+ * cannot be laid out.
  */
 function portionPath(model: Model, p: Portion, scale: number): number[][] | null {
   const e = model.entities.get(p.name);
-  const [a, b] = [p.from, p.to].map((v) => (model.entities.get(v)?.kind === "point" ? lift3(model.coords(v)) : null));
-  if (!e || !a || !b) return null;
+  if (!e) return null;
+  const [a, b] = [p.from, p.to].map((v) => (v !== null && model.entities.get(v)?.kind === "point" ? lift3(model.coords(v)) : null));
+  if (!a || !b) return p.span ? memberPath(model, p.name, scale, undefined, p.span) : null;
   if (e.kind === "line") return [a, b];
   const f = curveFrame(model, e);
   if (!f) return null;
@@ -354,11 +359,16 @@ function profileMemberPath(model: Model, m: ProfileMember, scale: number): numbe
 
 /**
  * A profile's paths, loop by loop, member by member, each sampled as drawn —
- * and the same of the members' twins, sampled piece for piece with their
- * bases. Null when any of it cannot be laid out.
+ * and, when `moved` is given, the same paths moved as the feature moves its
+ * profile to its far end: by the chord for an extrude, turned for a revolve.
+ * **The far end is the profile moved, by definition** — the one thing the
+ * extrusion and the revolution hold every twin to — so it is drawn as that,
+ * sample for sample with its base, whether or not a twin entity stands there:
+ * a portion running to a crossing has none (docs/plans/cut-keeps-no-points.md),
+ * and a rim drawn from its twin would have had nothing to draw. Null when
+ * any of it cannot be laid out.
  */
-function profilePaths(model: Model, loops: ProfileMember[][], twins: string[][] | null, scale: number,
-                      moved: (p: number[]) => number[] = (p) => p):
+function profilePaths(model: Model, loops: ProfileMember[][], scale: number, moved: ((p: number[]) => number[]) | null):
   { base: number[][][][]; twin: number[][][][] | null } | null {
   const base: number[][][][] = [];
   const twin: number[][][][] = [];
@@ -369,47 +379,44 @@ function profilePaths(model: Model, loops: ProfileMember[][], twins: string[][] 
       const bp = profileMemberPath(model, loops[i][k], scale);
       if (!bp) return null;
       b.push(bp);
-      if (twins) {
-        // The twin sampled piece for piece with its base, so a wall's quads
-        // pair up — a B-spline's at the very fractions its base was.
-        const member = loops[i][k];
-        const tp = wholeCircle(model, member, twins[i][k])
-          ? circleFrom(model, twins[i][k], moved(bp[0]), bp.length - 1)
-          : typeof member === "string" && curvePath(model, model.entities.get(member)!)
-            ? pathAt(model, twins[i][k], pathFractions(model, member, scale, null))
-            : memberPath(model, twins[i][k], scale, bp.length - 1);
-        if (!tp || tp.length !== bp.length) return null;
-        t.push(tp);
-      }
+      if (moved) t.push(bp.map(moved));
     }
     base.push(b);
     twin.push(t);
   }
-  return { base, twin: twins ? twin : null };
-}
-
-/** Whether a profile member and its twin are both whole circles — a rim with no ends to pair its samples by. */
-function wholeCircle(model: Model, member: ProfileMember, twin: string): boolean {
-  return typeof member === "string" && model.entities.get(member)?.kind === "circle" && model.entities.get(twin)?.kind === "circle";
+  return { base, twin: moved ? twin : null };
 }
 
 /**
- * A whole circle sampled from the point of it nearest `start` — its base's
- * first sample moved as the feature moves it — so a twin rim's samples pair up
- * with its base's however each lays its own plane out. A circle carries its
- * own normal and starts from the first direction that normal spans its plane
- * with (`spanOf`), which a turn does not carry over: a revolve's twin rim
- * started elsewhere, and its last ring of quads twisted across the tunnel (the
- * suite's tunnel test found it). Its own sweep direction is kept.
+ * How an extrude moves its profile to its lid: by its chord as it stands —
+ * the chord pair's twin less its base (relations/extrusion.ts), which every
+ * twin is held to — or, before the solve has made one, the plane's normal
+ * times the reach the depth says.
  */
-function circleFrom(model: Model, name: string, start: number[], segments: number): number[][] | null {
-  const e = model.entities.get(name);
-  const f = e ? curveFrame(model, e) : null;
-  if (!f) return null;
-  const d = sub3(lift3(start), f.center);
-  const along = dot3(d, f.normal);
-  const u = unit3([d[0] - along * f.normal[0], d[1] - along * f.normal[1], d[2] - along * f.normal[2]]) ?? f.u;
-  return arcSamples({ ...f, u, v: cross3(f.normal, u) }, segments);
+function extrudeMove(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }>, n: number[]): ((p: number[]) => number[]) | null {
+  let chord = extrusionChord(model, f.depth);
+  if (!chord) {
+    const d = model.relations.get(f.depth)?.args[1];
+    if (typeof d !== "number" || !Number.isFinite(d)) return null;
+    const reach = lidReach(model, f.depth, d);
+    chord = n.map((c) => c * reach);
+  }
+  const c = chord;
+  return (p) => p.map((x, i) => x + c[i]);
+}
+
+/**
+ * The outline a feature is drawn from: its region's boundary as the drawing
+ * stands (regions.ts), or nothing — for a region empty as the drawing stands,
+ * whose feature cuts nothing, and for one that cannot be laid out, which costs
+ * its own faces and no more (the render loop's rule).
+ */
+function outlineOf(model: Model, f: FeatureEntry): ProfileMember[][] {
+  try {
+    return featureOutline(model, f);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -490,10 +497,10 @@ function quadNormals(vn: readonly number[][] | null, k: number, outward: number[
   return { vertexNormals: [[a, b, b, a]] };
 }
 
-/** The kernel's name for the wall loop `i`'s member `j` swept: members are counted loop by loop (naming.ts). */
-function memberFace(f: FeatureEntry, i: number, j: number): string {
+/** The kernel's name for the wall loop `i`'s member `j` swept: members are counted loop by loop over the outline drawn (naming.ts). */
+function memberFace(f: FeatureEntry, loops: readonly (readonly ProfileMember[])[], i: number, j: number): string {
   let k = j;
-  for (let l = 0; l < i; l++) k += f.loops[l].length;
+  for (let l = 0; l < i; l++) k += loops[l].length;
   return `${f.name}.m${k}`;
 }
 
@@ -504,7 +511,11 @@ function extrudeFaces(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }
   const axes = featurePlane(model, f); // the solid's own plane, square to its chord (profiles-held.md)
   if (!axes) return [];
   const z = axes.n;
-  const paths = profilePaths(model, f.loops, f.twins, scale);
+  const loops = outlineOf(model, f);
+  if (!loops.length) return [];
+  const moved = extrudeMove(model, f, z);
+  if (!moved) return [];
+  const paths = profilePaths(model, loops, scale, moved);
   if (!paths) return [];
   const lid = paths.twin!;
   // A symmetric extrude's lid stands half its depth above the sketch, and its
@@ -524,8 +535,8 @@ function extrudeFaces(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }
     const sheets: Face[] = [];
     base.forEach((loop, i) => loop.forEach((b, j) => {
       const t = lid[i][j];
-      const cornered = hasVertices(model, f.loops[i][j]);
-      const vn = memberNormals(model, f.loops[i][j], b, z);
+      const cornered = hasVertices(model, loops[i][j]);
+      const vn = memberNormals(model, loops[i][j], b, z);
       const last = b.length - 1;
       for (let k = 0; k + 1 < b.length; k++) {
         const quad = [b[k], b[k + 1], t[k + 1], t[k]];
@@ -536,7 +547,7 @@ function extrudeFaces(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }
         if (cornered && k + 1 === last) edges.push([b[last], t[last]]);
         for (const side of [1, -1]) {
           const normal = n.map((c) => side * c);
-          sheets.push({ feature: f.name, kind: "wall", outlines: [quad], normal, centroid: mean(quad), edges, name: memberFace(f, i, j), ...quadNormals(vn, k, normal) });
+          sheets.push({ feature: f.name, kind: "wall", outlines: [quad], normal, centroid: mean(quad), edges, name: memberFace(f, loops, i, j), ...quadNormals(vn, k, normal) });
         }
       }
     }));
@@ -560,9 +571,9 @@ function extrudeFaces(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }
     const flip = flips[i][j];
     const b = flip ? path.slice().reverse() : path;
     const t = flip ? lid[i][j].slice().reverse() : lid[i][j];
-    const cornered = hasVertices(model, f.loops[i][j]);
+    const cornered = hasVertices(model, loops[i][j]);
     // A curved member's wall carries the surface's normal at each corner.
-    const vn = memberNormals(model, f.loops[i][j], b, z);
+    const vn = memberNormals(model, loops[i][j], b, z);
     const last = b.length - 1;
     for (let k = 0; k + 1 < b.length; k++) {
       const quad = [b[k], b[k + 1], t[k + 1], t[k]];
@@ -574,7 +585,7 @@ function extrudeFaces(model: Model, f: Extract<FeatureEntry, { kind: "extrude" }
       if (cornered && k === 0) edges.push([b[0], t[0]]);
       if (cornered && k + 1 === last) edges.push([b[last], t[last]]);
       const normal = n.map((c) => signs[i] * c);
-      faces.push({ feature: f.name, kind: "wall", outlines: [quad], normal, centroid: mean(quad), edges, name: memberFace(f, i, j), ...quadNormals(vn, k, normal) });
+      faces.push({ feature: f.name, kind: "wall", outlines: [quad], normal, centroid: mean(quad), edges, name: memberFace(f, loops, i, j), ...quadNormals(vn, k, normal) });
     }
   }));
   return faces;
@@ -622,7 +633,9 @@ function revolveFaces(model: Model, f: Extract<FeatureEntry, { kind: "revolve" }
     const v = sub3(p, axis.origin);
     return [0, 1, 2].map((r) => axis.origin[r] + whole[r][0] * v[0] + whole[r][1] * v[1] + whole[r][2] * v[2]);
   };
-  const paths = profilePaths(model, f.loops, partial ? f.twins : null, scale, turned);
+  const loops = outlineOf(model, f);
+  if (!loops.length) return [];
+  const paths = profilePaths(model, loops, scale, partial ? turned : null);
   if (!paths) return [];
   const flips = paths.base.map(orient);
   const outlines = paths.base.map((p, i) => joined(p, flips[i]));
@@ -667,12 +680,12 @@ function revolveFaces(model: Model, f: Extract<FeatureEntry, { kind: "revolve" }
     const t = tw && flip ? tw.slice().reverse() : tw;
     // The member's rings: each step's turn of it, the last the end face's own twin.
     const rings = turns.map((m, s) => (s === steps && t ? t : b.map((p) => place(m, p))));
-    const cornered = hasVertices(model, f.loops[i][j]);
+    const cornered = hasVertices(model, loops[i][j]);
     // The profile's normal at each of its samples, turned with each ring: a
     // surface of revolution is curved round the axis whatever its profile,
     // so a line's sweep (a cylinder, a cone) smooths round too — except a
     // line square to the axis, whose sweep is a flat annulus and stays flat.
-    const vn = memberNormals(model, f.loops[i][j], b, plane.n);
+    const vn = memberNormals(model, loops[i][j], b, plane.n);
     // Each segment's outward normal in the profile's plane, and the normal
     // at each sample oriented to its segment's side (a curved member's is
     // the same side at both ends of a segment, so the orientation holds).
@@ -701,7 +714,7 @@ function revolveFaces(model: Model, f: Extract<FeatureEntry, { kind: "revolve" }
         if (partial && s === steps - 1) edges.push([rings[steps][q], rings[steps][q + 1]]);
         if (cornered && q === 0 && !onAxis(b[0])) edges.push([rings[s][0], rings[s + 1][0]]);
         if (cornered && q + 1 === last && !onAxis(b[last])) edges.push([rings[s][last], rings[s + 1][last]]);
-        faces.push({ feature: f.name, kind: "wall", outlines: [quad], normal: apply(middles[s], out), centroid: mean(quad), edges, name: memberFace(f, i, j), ...vertexNormals });
+        faces.push({ feature: f.name, kind: "wall", outlines: [quad], normal: apply(middles[s], out), centroid: mean(quad), edges, name: memberFace(f, loops, i, j), ...vertexNormals });
       }
     }
   }));

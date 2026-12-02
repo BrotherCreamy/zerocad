@@ -374,7 +374,7 @@ test("e1_flat: a file from the build before opens with the relation on each extr
   for (const [q, at] of Object.entries(want.points)) assert.ok(len(sub(m.coords(q), at)) < 1e-9, `${q} where that build left it`);
   const own = Object.fromEntries(solidsOf(m).bodies.map((b) => [b.feature, b.volume]));
   for (const [f, v] of Object.entries(want.volumes)) assert.ok(Math.abs(own[f] - v) / v < 1e-9, `${f}'s volume`);
-  assert.equal(JSON.parse(save(m, false)).version, 25, "and re-saves in the new form");
+  assert.equal(JSON.parse(save(m, false)).version, 26, "and re-saves in the new form");
 });
 
 test("e1_flat: the owner's file opens with the plate held flat over its four corners, and the lens cut — three points — with none", async () => {

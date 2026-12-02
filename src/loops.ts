@@ -316,12 +316,13 @@ export function joinClasses(model: Model): Map<string, number> {
 }
 
 /** The lines and arcs that could be part of a loop, and the circles that are one each. */
-function collect(model: Model, classOf: Map<string, number>): { edges: Edge[]; circles: CircleRef[] } {
+function collect(model: Model, classOf: Map<string, number>, only?: ReadonlySet<string>): { edges: Edge[]; circles: CircleRef[] } {
   const edges: Edge[] = [];
   const circles: CircleRef[] = [];
   let order = 0;
   for (const e of model.entities.values()) {
     order++;
+    if (only && !only.has(e.name)) continue;
     // Construction geometry is left out here, at the one door every edge
     // comes in by, so it bounds nothing, cuts nothing and crosses nothing —
     // and every consumer of regions follows without being told.
@@ -1249,7 +1250,7 @@ interface Part {
  * and is found as one).
  */
 function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Held[],
-                    classOf: Map<string, number>, tol: number): Part[] {
+                    classOf: Map<string, number>, tol: number, cutCrossings = true): Part[] {
   const byName = new Map(sources.map((s) => [s.name, s]));
   const near = (s: Source, x: P2) => s.cuts.find((c) => dist2(c.x, x) <= tol);
   const nearEnd = (s: Source, x: P2) => s.kind !== "circle" && (dist2(x, s.piece.p) <= tol || dist2(x, s.piece.q) <= tol);
@@ -1284,8 +1285,10 @@ function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Hel
     else up.set(ra, rb);
   };
   // Swept along u, so only pairs whose boxes overlap there are looked at.
+  // Not at all for the drawing's closed loops (`closedLoops`), which a
+  // crossing does not cut: there, the only vertices are the joins and the Ts.
   const boxes = sources.map((s) => boxOf([s.piece]));
-  const byU = sources.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0 || i - j);
+  const byU = cutCrossings ? sources.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0 || i - j) : [];
   for (let k = 0; k < byU.length; k++) {
     for (let l = k + 1; l < byU.length && boxes[byU[l]].x0 <= boxes[byU[k]].x1 + tol; l++) {
       const [i, j] = byU[k] < byU[l] ? [byU[k], byU[l]] : [byU[l], byU[k]];
@@ -1639,14 +1642,19 @@ interface Found {
 /**
  * Every closed loop in the drawing — see the top of the file for what counts.
  * In the order of their earliest-made members. Reads the model and nothing
- * else: journals nothing, names nothing, moves nothing.
+ * else: journals nothing, names nothing, moves nothing. `crossings: false`
+ * cuts nothing where two curves merely cross — the loops of real points only,
+ * which a region's signature is read against (regions.ts). `only` reads the
+ * drawing as if it had those entities and no others: what "the loop these
+ * entities form" means, however the rest of the drawing has changed round it.
  */
-export function findLoops(model: Model): Loop[] {
+export function findLoops(model: Model, how: { crossings?: boolean; only?: ReadonlySet<string> } = {}): Loop[] {
+  const crossings = how.crossings ?? true;
   if (model.dim !== 2 && model.dim !== 3) {
     throw new Error(`loops lie in a plane, in a 2D or 3D model — this one is ${model.dim}D`);
   }
   const classOf = joinClasses(model);
-  const { edges, circles } = collect(model, classOf);
+  const { edges, circles } = collect(model, classOf, how.only);
   const groups = candidatePlanes(model, edges, circles);
   // A construction point cuts no edge it is held on (`Model.isConstruction`): reference, and no vertex of a region.
   const held = heldOnCurves(model).filter((h) => !model.isConstruction(h.point));
@@ -1677,7 +1685,7 @@ export function findLoops(model: Model): Loop[] {
     const size = Math.max(1, Math.hypot(box.x1 - box.x0, box.y1 - box.y0));
     const tol = LENGTH_TOL * size;
 
-    const parts = cutDrawing(model, plane, sources, held, classOf, tol);
+    const parts = cutDrawing(model, plane, sources, held, classOf, tol, crossings);
     const cut = bridges(parts);
     for (const comp of components(parts.filter((_, i) => !cut.has(i)))) {
       for (const cycle of faceCycles(comp, size)) {
@@ -1716,6 +1724,34 @@ export function findLoops(model: Model): Loop[] {
   found.sort((a, b) => (before(a.rank, b.rank) ? -1 : before(b.rank, a.rank) ? 1 : 0));
   relateContainment(found);
   return found.map((f) => f.loop);
+}
+
+/**
+ * **The closed loops of the drawing** (docs/plans/cut-keeps-no-points.md): the
+ * loops found when a crossing cuts nothing — only a join or a T is a vertex.
+ * So a circle across a plate's edge is two loops here, the circle and the
+ * plate's outline, where `findLoops` gives three cells (the lens and the two
+ * pieces either side of it); and a free line across a face, which is on no
+ * cycle, bounds nothing. These are the loops a region's *signature* is read
+ * against — "inside these loops, outside those" — because each is a thing of
+ * the drawing with a stable name (`loopKey`), where a cell between two
+ * crossings has none that the next drag cannot change. A component whose own
+ * edges cross one another (a bow-tie) still yields its cycles, each walked as
+ * the face walk finds it; which lobe counts as inside is read off the walk
+ * (regions.ts), the same way every time.
+ */
+export function closedLoops(model: Model): Loop[] {
+  return findLoops(model, { crossings: false });
+}
+
+/**
+ * A closed loop's name, as a region's signature records it: the names of its
+ * members, each once, sorted and joined — `c1`, or `l5,l6,l7,l8`. Two cycles
+ * of one drawing share a key only where they run along exactly the same
+ * entities, which no two faces of a drawing cut at its joins do.
+ */
+export function loopKey(loop: Pick<Loop, "members">): string {
+  return [...new Set(loop.members.map((m) => m.name))].sort().join(",");
 }
 
 /**
@@ -1898,4 +1934,19 @@ export function insideLoop(model: Model, loop: Loop, world: number[]): boolean {
   const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
   if (off > 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)))) return false;
   return inside(outlineOf(model, loop), toPlane(loop.plane, world));
+}
+
+/**
+ * Whether a world point lies *on* `loop`'s outline, to the same tolerance —
+ * where inside and outside meet, and `insideLoop` answers by a hair. A
+ * sample taken there decides nothing (regions.ts, `cellInside`): a square
+ * drawn along a plate's edge has every point of that side on the plate's
+ * outline, and the side's midpoint says the square is outside it.
+ */
+export function onLoop(model: Model, loop: Loop, world: number[]): boolean {
+  const tol = 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
+  const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
+  if (off > tol) return false;
+  const x = toPlane(loop.plane, world);
+  return outlineOf(model, loop).some((piece) => distanceTo(piece, x) <= tol);
 }

@@ -84,7 +84,7 @@ const said = (m: Model, names: readonly string[]) => names.map((n) => [m.relatio
 
 test("twins: every relation within the base has its twin on the lid — the same relation over the partner entities, named for its partner, and holding no rows", async () => {
   const { m, L, r, w, h, f, lidOf } = await block();
-  const T = f().twins[0];
+  const T = f().twins[0] as string[];
   for (const [i, name] of r.entries()) {
     const twin = m.relationOf(`${name}_e1`);
     assert.deepEqual([twin.op, ...twin.args], ["perpendicular", T[i], T[i + 1]], `${name}'s twin`);
@@ -108,9 +108,9 @@ test("which relations twin: shapes and directions do, positions and what reaches
   const twinOf = (name: string) => [...m.relations.values()].find((x) => x.twin?.of === name);
   // Directions: a frame's axis is a direction, and its twin names the same axis.
   const level = parallel(m, L[0], "origin.x");
-  assert.deepEqual(twinOf(level)?.args, [f().twins[0][0], "origin.x"]);
+  assert.deepEqual(twinOf(level)?.args, [f().twins[0][0]!, "origin.x"]);
   const turned = angle(m, L[0], L[1], Math.PI / 2);
-  assert.deepEqual(twinOf(turned)?.args, [f().twins[0][0], f().twins[0][1], Math.PI / 2]);
+  assert.deepEqual(twinOf(turned)?.args, [f().twins[0][0]!, f().twins[0][1]!, Math.PI / 2]);
   // Positions: they would pin the lid where the base is.
   assert.equal(twinOf(fix(m, P[0], [0, 0, 0])), undefined, "fix");
   assert.equal(twinOf(onPlane(m, P[1], "origin")), undefined, "onplane");
@@ -131,7 +131,7 @@ test("which relations twin: shapes and directions do, positions and what reaches
 
 test("a relation added later to either profile gets its twin at once — on the base from the lid, as on the lid from the base", async () => {
   const { m, L, f } = await block();
-  const T = f().twins[0];
+  const T = f().twins[0] as string[];
   const onBase = parallel(m, L[0], L[2]);
   assert.deepEqual(said(m, [`${onBase}_e1`]), [["parallel", T[0], T[2]]]);
   const onLid = equalLength(m, T[1], T[3]);
@@ -221,7 +221,8 @@ test("deleting a relation deletes its twin while both profiles exist — from ei
 
 test("deleting the extrude leaves two full sketches: both profiles, the chords, and each profile's own relations — holding, each on its own", async () => {
   const { m, P, L, r, w, h, e, f, lidOf } = await block();
-  const { twins: [T], walls, depth } = f();
+  const { walls, depth } = f();
+  const T = f().twins[0] as string[];
   const lid = P.map(lidOf);
   const base = [...r, w, h];
   assert.deepEqual(del(m, e), [e, depth, "e1_perp", "e1_flat"]);
@@ -255,7 +256,7 @@ test("deleting the extrude leaves two full sketches: both profiles, the chords, 
 for (const end of ["base", "lid"] as const) {
   test(`deleting a line of the ${end} deletes its twin and leaves the body open — the surviving walls swept, no cap, the row marked open — and redrawing it on the ${end} closes the body`, async () => {
     const { m, P, L, r, e, f, lidOf } = await block({ pinned: true });
-    const T = f().twins[0].slice();
+    const T = (f().twins[0] as string[]).slice();
     const facesWere = featureFaces(m, f(), 4);
     assert.deepEqual(facesWere.map((x) => x.kind).sort(), ["base", "lid", "wall", "wall", "wall", "wall"]);
     const removed = del(m, end === "base" ? L[1] : T[1]);
@@ -289,7 +290,7 @@ for (const end of ["base", "lid"] as const) {
     assert.equal(f().open, undefined, "closed again");
     const k = f().loops[0].findIndex((x) => x === again || f().twins[0][f().loops[0].indexOf(x)] === again);
     assert.ok(k >= 0, "the new line is an edge of the profile");
-    const [bl, tl] = [f().loops[0][k] as string, f().twins[0][k]];
+    const [bl, tl] = [f().loops[0][k] as string, f().twins[0][k]!];
     assert.deepEqual([...m.line(bl).refs].sort(), [P[1], P[2]].sort(), "its base edge runs between the base corners");
     assert.deepEqual([...m.line(tl).refs].sort(), [lidOf(P[1]), lidOf(P[2])].sort(), "and its lid edge between theirs");
     assert.equal(f().loops[0].length, 4);
@@ -314,7 +315,7 @@ test("deleting a corner of either profile takes both corners, their edges and th
   const { m, P, L, e, f, lidOf } = await block();
   const corner = lidOf(P[2]);
   const wall = f().walls.find((w) => m.line(w).refs.includes(P[2]))!;
-  const T = f().twins[0].slice();
+  const T = (f().twins[0] as string[]).slice();
   const removed = del(m, corner);
   for (const n of [P[2], corner, wall, L[1], L[2], T[1], T[2]]) assert.ok(removed.includes(n), `${n} went`);
   assert.equal(f().open, true);
@@ -348,7 +349,7 @@ function cutterOnLid(m: Model, e: string) {
 test("a trim on the lid trims the base too: both edges end at the cut, the lid's end held on the curve that cut it, the body open", async () => {
   const { m, L, e, f } = await block({ pinned: true });
   const cutter = cutterOnLid(m, e);
-  const [bl, tl] = [L[0], f().twins[0][0]];
+  const [bl, tl] = [L[0], f().twins[0][0]!];
   const notes: string[] = [];
   assert.deepEqual(trim(m, tl, [32, 0, 10], undefined, undefined, notes), [bl], "the one operation, made on its partner");
   ok(m, "trimmed");
@@ -378,7 +379,7 @@ test("a trim on the base trims the lid too — the same result from the other en
   const [a, b] = [m.addPoint([20, -6, 0]).name, m.addPoint([20, 12, 0]).name];
   m.addLine(a, b);
   ok(m);
-  const tl = f().twins[0][0];
+  const tl = f().twins[0][0]!;
   trim(m, L[0], [32, 0, 0]);
   ok(m, "trimmed");
   assert.ok(len(sub(m.coords(m.line(L[0]).refs[1]), [20, 0, 0])) < 1e-6);
@@ -394,11 +395,11 @@ test("an extend on the lid's free end extends the base's: both ends reach the ed
   trim(m, L[0], [32, 0, 0]);
   del(m, cut);
   ok(m, "open");
-  const tl = f().twins[0][0];
+  const tl = f().twins[0][0]!;
   const [be, te] = [m.line(L[0]).refs[1], m.line(tl).refs[1]];
   for (const x of [...m.relationsNaming(be), ...m.relationsNaming(te)]) if (x.op === "pointOnLine") del(m, x.name);
   // Extended on the lid, to the lid's next edge (named: the wall at that corner lies the same way off).
-  extend(m, tl, te, f().twins[0][1]);
+  extend(m, tl, te, f().twins[0][1]!);
   ok(m, "extended");
   assert.ok([...m.relations.values()].some((x) => x.twin && x.op === "pointOnLine" && x.args[0] === be && x.args[1] === L[1]),
     "the hold on the lid's edge has its twin: the base's end on the base's edge");
@@ -451,7 +452,7 @@ test("a file from before linked profiles opens to the model it was — every nam
   assert.ok(twins.every((r) => r.blocks.length === 0 && m.relations.has(r.twin!.of)));
   assert.deepEqual(m.relationOf(`r1_${eA}`).args, [fA.twins[0][fA.loops[0].indexOf(A.L[0])], fA.twins[0][fA.loops[0].indexOf(A.L[1])]]);
   assert.equal(m.relationOf(`d10_${eD}`).op, "radius", "the circle's radius, said of its rim on the lid");
-  assert.equal(m.relationOf(`d10_${eD}`).args[0], m.featureOf(eD, "extrude").twins[0][0]);
+  assert.equal(m.relationOf(`d10_${eD}`).args[0], m.featureOf(eD, "extrude").twins[0][0]!);
   // The fillet's relations regenerated onto the lid's arc.
   assert.ok(twins.some((r) => r.op === "tangent") && twins.some((r) => r.op === "arcEndpoints"));
   // The lid dimension that person typed, repeating the base's: no second twin was made for it.
@@ -570,7 +571,7 @@ test("a relation a feature made is deleted like any other: the depth leaves the 
   assert.equal(linksOf(m).length, 0, "the link went with the relation that was it");
   for (const n of r) assert.ok(m.relationOf(`${n}_e1`).blocks.length > 0 && !m.relationOf(`${n}_e1`).twin, "the lid's relations are its own now");
   ok(m);
-  for (const n of [...f().twins[0], ...f().walls]) assert.ok(m.entities.has(n));
+  for (const n of [...(f().twins[0] as string[]), ...f().walls]) assert.ok(m.entities.has(n));
   // Replayed the same, and the record goes when asked.
   const back = open(save(m, false));
   assert.match((back.featureOf(e) as ExtrudeFeature).unbuilt ?? "", /depth/);
@@ -598,7 +599,7 @@ test("a sketch fillet on the base regenerates the lid, and its relations twin on
   const arc = fillet(m, L[0], L[1], 5);
   ok(m);
   const k = f().loops[0].indexOf(arc);
-  const lidArc = f().twins[0][k];
+  const lidArc = f().twins[0][k]!;
   assert.equal(m.entities.get(lidArc)?.kind, "arc");
   const rad = [...m.relations.values()].find((x) => x.op === "radius" && x.args[0] === arc)!;
   assert.deepEqual(m.relationOf(`${rad.name}_e1`).args, [lidArc, 5]);
@@ -610,7 +611,7 @@ test("a sketch fillet on the base regenerates the lid, and its relations twin on
 
 test("construction is carried through a twin: a pair flagged construction is still a pair — its relations still twinned, a new one twinned at once — and a construction line between corners pairs with the one between their partners", async () => {
   const { m, P, L, r, w, lidOf, f } = await block();
-  const lid0 = f().twins[0][0];
+  const lid0 = f().twins[0][0]!;
   // As a fillet that keeps its corner will leave them (docs/plans/fillets-one-thing.md): the edge on each profile, construction.
   m.setConstruction(L[0], true);
   m.setConstruction(lid0, true);
@@ -641,7 +642,7 @@ test("construction is carried through a twin: a pair flagged construction is sti
 // is written by the line it is swept from. Both met twins here.
 test("a relation among many has one twin among the partners: joined or left from either profile, and a member deleted from either leaves both over the rest", async () => {
   const { m, L, h, f } = await block();
-  const lid = [...f().twins[0]];
+  const lid = [...(f().twins[0] as string[])];
   // The height's dimension goes (and its twin): every side is about to be equal.
   assert.deepEqual(del(m, h), [h, `${h}_e1`]);
   // Equal, among two of the base's lines: one relation, one twin.
@@ -700,10 +701,10 @@ test("a relation to a solid's wall — written by the line it is swept from — 
 
 test("a lid that is another extrude's profile carries a relation on: a twin of a twin, set and deleted as one chain", async () => {
   const { m, L, w, f } = await block();
-  const T = f().twins[0];
+  const T = f().twins[0] as string[];
   const e2 = extrude(m, T[0], 6, `${m.line(T[0]).refs[0]}.${m.line(T[1]).refs[0]}.${m.line(T[2]).refs[0]}`);
   ok(m);
-  const top = m.featureOf(e2, "extrude").twins[0];
+  const top = m.featureOf(e2, "extrude").twins[0] as string[];
   assert.ok(m.relations.has(`${w}_e1_${e2}`), "the width, said of the second lid");
   set(m, `${w}_e1_${e2}.value`, 48);
   ok(m);

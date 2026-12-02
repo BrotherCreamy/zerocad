@@ -326,7 +326,7 @@ export function describeFeature(model: Model, f: FeatureEntry): string {
  * crossing is a real point, as `loops()` gives for the region it was.
  */
 function profileText(m: ProfileMember): string {
-  return typeof m === "string" ? m : `${m.name}[${m.from}→${m.to}]`;
+  return typeof m === "string" ? m : `${m.name}[${m.from ?? "×"}→${m.to ?? "×"}]`; // a crossing's end is ×, as loops() prints it
 }
 
 /** The features a piece belongs to, for the end of the hover tag. */

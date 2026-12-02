@@ -259,7 +259,7 @@ test("an ellipse under an extrude that a trim leaves without its loop: both rims
   const f = m.featureOf("e1", "extrude");
   assert.equal(f.open, true);
   assert.deepEqual(f.loops, [[el]]);
-  assert.equal(m.entities.get(f.twins[0][0])!.kind, "earc", "the lid's rim is the same piece of an ellipse");
+  assert.equal(m.entities.get(f.twins[0][0]!)!.kind, "earc", "the lid's rim is the same piece of an ellipse");
   solved(m);
   replays(m);
 });

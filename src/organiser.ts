@@ -206,8 +206,12 @@ export function organiserSections(model: Model, selection: readonly string[] = [
     const why = f.unbuilt === undefined && !(f.kind === "extrude" && f.open) ? refusals.get(f.name) : undefined;
     const state = (f.unbuilt !== undefined ? " · unbuilt" : f.kind === "extrude" && f.open ? " · open" : short ? " · short" : "")
       + (f.construction ? " · construction" : "");
+    // **A cut whose region is empty as the drawing stands cuts nothing** (docs/
+    // plans/cut-keeps-no-points.md): the owner's circle pulled clear of the
+    // plate. Said in those words, not as a refusal — nothing is wrong.
+    const nothing = why !== undefined && why.includes("it cuts nothing");
     return {
-      name: f.name, detail: why ? "not built" : (mode === "new" ? f.kind : `${f.kind} · ${mode}`) + state, count: f.owns.length, eye, eyeCommand: eyeCommand(f.name, eye),
+      name: f.name, detail: nothing ? "cuts nothing" : why ? "not built" : (mode === "new" ? f.kind : `${f.kind} · ${mode}`) + state, count: f.owns.length, eye, eyeCommand: eyeCommand(f.name, eye),
       tapCommand: `select(${quoted(f.name)})`, selected: lit(f.owns.filter((n) => !model.hidden.has(n))),
       open: null, openCommand: null, ...(short && !why ? { fix: short } : {}), ...(why ? { warn: why } : {}),
     };
