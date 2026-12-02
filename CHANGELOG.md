@@ -8,6 +8,11 @@ decisions.
 ---
 ## 2026-12-01 — a cut keeps no points of its own: a region is a signature, and the notch becomes a hole (bug 88 fixed)
 
+*Checked after the merge (`4c97496`, merged from PR #106 after review):
+typecheck 0; unit 2210/2210; kernel 11/11; the walkthrough, hidden-view,
+flat-profile, cut-paths, regions and shell browser files 37/37 on a
+private dev server. Mirrored clean.*
+
 *Gate on the branch (`claude/cut-keeps-no-points`, from
 `origin/claude/resume-tasks-o7q02e` at `12d3f1f`): typecheck 0; unit
 2210/2210 (the oracle's fifteen cases among them, every bar unchanged —
