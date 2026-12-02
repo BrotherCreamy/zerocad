@@ -10,13 +10,14 @@ decisions.
 
 *Gate on the branch (`claude/cut-keeps-no-points`, from
 `origin/claude/resume-tasks-o7q02e` at `12d3f1f`): typecheck 0; unit
-2209/2209 (the oracle's fifteen cases among them, every bar unchanged —
+2210/2210 (the oracle's fifteen cases among them, every bar unchanged —
 `box-edge-lens`, `box-edge-notch`, `box-through-hole`, `cut-that-splits`
 and `box-edge-lens-by-region` all hold); kernel 11/11; `npm run
 gate:walkthrough` **6/6** with the lens step rewritten as the owner's
-scenario by stations; the full browser suite WALK_E2E_COUNT on a private
-dev server. Pictures 600–609 below, by finger (iPhone 13) and by mouse,
-every one looked at.*
+scenario by stations; the full browser suite **872 tests, 870 pass, 0
+fail, 2 skipped** (the two picture-only tests, skipped by design) on a
+private dev server, run after the side rule below went in. Pictures 600–609
+below, by finger (iPhone 13) and by mouse, every one looked at.*
 
 The owner, 2026-12-01, with his file and two screenshots: he moved the
 circle of a notch cut inward, expecting a round hole, and instead the box
