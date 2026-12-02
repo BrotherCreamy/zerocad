@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openApp, type AppContext } from "./harness.ts";
+import { VERSION } from "../../src/persist.ts";
 
 let app: AppContext;
 before(async () => { app = await openApp(); });
@@ -188,7 +189,7 @@ test("orbited: no two points on one spot — no lid frame, each corner twinned o
 
 test("save and open: the same names, still no point on another", async () => {
   const before = (await app.repl("save()")).value as string;
-  assert.equal(JSON.parse(before).version, 24);
+  assert.equal(JSON.parse(before).version, VERSION);
   const r = await app.repl(`open(${JSON.stringify(before)})`);
   assert.equal(r.ok, true, r.error ?? "");
   await app.page.waitForTimeout(200);

@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { openApp, forgetAutosave, type AppContext } from "./harness.ts";
 import { fingers, type Fingers } from "./fingers.ts";
 import { DEGREE, knotsOf, layout, numericGaps, pointAt, type BSpline } from "../../src/bspline.ts";
+import { VERSION } from "../../src/persist.ts";
 
 const SHOTS = process.env.NEOCAD_E2E_SHOTS;
 async function shot(app: AppContext, name: string, clip?: { x: number; y: number; width: number; height: number }): Promise<void> {
@@ -97,7 +98,7 @@ async function savedRoundTrip(app: AppContext): Promise<void> {
   const before = await app.repl("save()");
   assert.equal(before.ok, true, before.error ?? "");
   const text = before.value as string;
-  assert.match(text, /"version": 24/);
+  assert.ok(text.includes(`"version": ${VERSION}`), "the current format version");
   assert.match(text, /"splines"/, "the control points saved");
   const was = JSON.stringify(await splines(app));
   await app.type("pt(0, 0); pt(5, 5)"); // something to lose

@@ -12,6 +12,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openApp, forgetAutosave, type AppContext } from "./harness.ts";
 import { fingers, type Fingers } from "./fingers.ts";
+import { VERSION } from "../../src/persist.ts";
 
 const SHOTS = process.env.NEOCAD_E2E_SHOTS;
 async function shot(app: AppContext, name: string): Promise<void> {
@@ -98,7 +99,7 @@ async function savedRoundTrip(app: AppContext): Promise<void> {
   const before = await app.repl("save()");
   assert.equal(before.ok, true, before.error ?? "");
   const text = before.value as string;
-  assert.match(text, /"version": 24/);
+  assert.ok(text.includes(`"version": ${VERSION}`), "the current format version");
   const was = await relations(app);
   await app.type("pt(0, 0); pt(5, 5)"); // something to lose
   await app.repl(`SAVED = ${JSON.stringify(text)}`);

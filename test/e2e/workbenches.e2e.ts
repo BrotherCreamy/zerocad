@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openApp, forgetAutosave, type AppContext } from "./harness.ts";
 import { fingers } from "./fingers.ts";
+import { VERSION } from "../../src/persist.ts";
 
 const SHOTS = process.env.NEOCAD_E2E_SHOTS;
 async function shot(app: AppContext, name: string): Promise<void> {
@@ -138,7 +139,7 @@ test("the workbench is the document's: saved in its head, opened back, and no un
   await app.type("pt(1, 2)");
   const text = (await app.repl("save()")).value as string;
   assert.equal(JSON.parse(text).workbench, "drawing");
-  assert.equal(JSON.parse(text).version, 24);
+  assert.equal(JSON.parse(text).version, VERSION);
   await app.type('workbench("part")');
   await app.type("undo()");
   assert.equal((await app.repl("workbench()")).value, "part", "undo does not switch workbench back");
