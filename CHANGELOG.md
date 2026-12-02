@@ -6,6 +6,127 @@ way it is; `CONVERSATION_LOG.md` is the longer narrative behind the
 decisions.
 
 ---
+## 2026-12-01 — a cut keeps no points of its own: a region is a signature, and the notch becomes a hole (bug 88 fixed)
+
+*Gate on the branch (`claude/cut-keeps-no-points`, from
+`origin/claude/resume-tasks-o7q02e` at `12d3f1f`): typecheck 0; unit
+2209/2209 (the oracle's fifteen cases among them, every bar unchanged —
+`box-edge-lens`, `box-edge-notch`, `box-through-hole`, `cut-that-splits`
+and `box-edge-lens-by-region` all hold); kernel 11/11; `npm run
+gate:walkthrough` **6/6** with the lens step rewritten as the owner's
+scenario by stations; the full browser suite WALK_E2E_COUNT on a private
+dev server. Pictures 600–609 below, by finger (iPhone 13) and by mouse,
+every one looked at.*
+
+The owner, 2026-12-01, with his file and two screenshots: he moved the
+circle of a notch cut inward, expecting a round hole, and instead the box
+tilted, stretched from 26 × 35 to 38 × 96, the radius grew from 12 to 20,
+and the notch never became a hole. *"This doesn't make sense."* It did
+not, and the cause was a rule we built: a cut whose outline ran through a
+crossing **materialised** it — made a point there held `on` the edge and
+`oncircle` the circle, twinned it to the far end, measured the depth from
+it — and those relations, made by the operation, said what the person never
+had: *the circle shall always cross this edge, here.* His words for the
+whole system: *"The whole point of this exercise is a no assumptions CAD
+system. No assumptions about user intent."* docs/plans/cut-keeps-no-points.md.
+
+- **A cut keeps no points of its own.** A feature whose outline runs
+  through a crossing makes nothing there — no point, no hold, no twin at
+  the far end, no wall. The crossing is a place on the drawing, found again
+  from where the curves are every time the feature is drawn or built
+  (`regions.ts`, `featureOutline`); its far end is drawn where the sweep
+  puts it. The journal writes a crossing as `null` —
+  `{"name":"c1","from":null,"to":null}` — never a key, and a portion that
+  runs to one has no twin member (`twins` holds `null`). The depth is
+  measured from a person's vertex or centre and its twin (`anchorPoint`:
+  the circle's centre, for a lens). Nothing the operation makes constrains
+  the person's curves.
+- **A region is a signature**, read where it was pressed: of the drawing's
+  closed loops in that plane — cut at Ts and joins, never at crossings —
+  the innermost it was inside of, and of those it was outside of the ones
+  sharing an entity with its cell. `region("l6", "origin", ["l6", "c1"],
+  [36, 0], { inside: [["c1"], ["l5", "l6", "l7", "l8"]], outside: [] })` is
+  what the owner's lens *is* from then on: inside the circle and inside the
+  lid's outline. Each named loop is found again as **the loop its entities
+  form on their own** (`namedLoop`: the drawing read as if it had those
+  entities and no others), so a line later drawn across the plate does not
+  take the plate's region away; a corner since rounded falls back to the
+  drawing's loops made of those names and more. No tie-break, no area, no
+  count: move the circle wholly onto the face and the region is the whole
+  disc, a round hole; halfway off and it is the lens; clear off the plate
+  and it is empty — the organiser's row says *cuts nothing*, the regions
+  list `rg2 l5–l8 ∩ c1 — empty as the drawing stands`, and the body is the
+  plain plate.
+- **A press the drawing cannot tell apart is refused, in words.** A line
+  drawn across a face with a *free* end closes no loop, so the two halves
+  it makes are inside and outside the same closed loops, and nothing says
+  which one a press meant: *the face l1–l4 cannot be told from l1–l5 … hold
+  its ends on the edges it crosses (a line drawn from edge to edge is), and
+  each side is a loop of its own.* The line tool holds an end that lands on
+  an edge, so a line drawn edge to edge makes the Ts by itself; the stepped
+  block of the register is drawn so, its Ts the person's points. **`trim`**,
+  the one operation that re-points an edge, tells the regions on it which
+  loop that edge is in now (`reclosedInRegions`); a trim by a cutter whose
+  far end is free leaves the solid's region open until the far edge is
+  trimmed too. Both filed as decisions the owner can veto (TODO.md).
+- **Format 26.** A `region` entry carries its signature as a fifth argument;
+  an `extrude`/`revolve` entry writes a crossing as `null`. A file of 25 or
+  below opens as it was: its features are expanded once the way their build
+  expanded them (expansion 11 — and 9 and 10 made the crossings' points too,
+  so every old expansion does this), under the names the file's later
+  entries hold, and have all of it taken away again (`unmaterialise`); a
+  later entry naming one is left out and said (`lastOpen().dropped`); an 11
+  with nothing to take away is written as today's. Its regions are given
+  their signature off the saved drawing — at open, or at the first read
+  that finds the face where the saved drawing has not got it yet (the
+  owner's own file, saved before bug 84's fix, has its circle 0.35 off the
+  plate until the first solve). The owner's lens file and the oracle's
+  recipes open and build the same volumes.
+- **The walkthrough's lens step is the owner's scenario, by stations**, by
+  finger and by mouse: the notch (600, 605); the circle dragged inward until
+  wholly on the face — a round hole, `box-through-hole`'s closed form at
+  this radius (601, 606); back across the edge, the notch at the centre the
+  hand left (602, 607); clear off the plate — nothing cut, the row says so,
+  the plain plate's volume (603, 608); back on, the notch (604, 609). At
+  every station the radius holds to 1e-6, the body is read once the kernel
+  has settled and held to its closed form within 1e-3, and the file is
+  saved and reopened to the same solid and the same bytes. **The box**: its
+  shape (every side and both diagonals) and its place to 1e-2 — the
+  walkthrough's box is a free body, as the owner's was, its size and place
+  held by nothing, and it drifts in those motions under a drag's damped
+  steps (the through-all end holds a base corner on the cut's far cap,
+  whose lag within a frame tugs the box by a hair): measured 1.2e-3 on a
+  side by finger and 1.5e-3 at a corner over the longest station, where the
+  owner's went from 26 × 35 to 38 × 96; the unit test's box, its corners
+  fixed, holds to 1e-6 (test/keptsizes.test.ts). The drags are in the lid's plane, which the
+  engine already does for a point held on a plane (bug 83).
+- **Mid-drag the kernel's report is held.** For a frame of a drag the circle
+  lags its plane and is off the lid's sheet, so the cut cut nothing for that
+  frame and the log said so. `sayKernel` says nothing while a drag is in
+  flight: a drag's frames are intentions, not the drawing.
+- **Tests changed with the rule**, each saying why in the file: the stepped
+  block, the hover tag, the lens of two circles, the band across a circle,
+  the caps following a drag and the revolve of a split half
+  (regionfeatures); the trims under an extrude (sketchedit, trimsolids,
+  reviewrelations); the regen after a line across (regen); the lid-frame
+  tests that reshaped a profile by a free line (lidframe); the owner's lens
+  dragged (keptsizes); the split-face tool tests (faces), the quiet and the
+  revolve refusal fixtures, and the browser's regions and flat-profile files
+  — all hold their crossing line's ends on the edges now, the Ts being the
+  person's points, or expect no point made and `null` in the record. The
+  journal shapes carry the signature; the format is 26; an old file's region
+  with a cut on it opens to the cut's face (the lens), where bug 87's build
+  took the lid round it and was right only because the feature carried its
+  own loops.
+
+| | |
+|---|---|
+| ![iPhone: the notch — the plate with the circle across its edge cut through, the organiser's rg2 l5–l8 ∩ c1](docs/images/600-iphone-the-notch.png) | ![Mouse: the same notch](docs/images/605-mouse-the-notch.png) |
+| ![iPhone: the circle dragged inward, wholly on the face — a round hole through the plate, the box where it was](docs/images/601-iphone-the-circle-dragged-inward-a-round-hole.png) | ![Mouse: the round hole](docs/images/606-mouse-the-circle-dragged-inward-a-round-hole.png) |
+| ![iPhone: back across the edge — the notch again](docs/images/602-iphone-back-across-the-edge-the-notch-again.png) | ![Mouse: the notch again](docs/images/607-mouse-back-across-the-edge-the-notch-again.png) |
+| ![iPhone: clear off the plate — nothing cut, the plain plate, the row e2 cuts nothing and rg2 empty as the drawing stands](docs/images/603-iphone-clear-off-the-plate-nothing-cut.png) | ![Mouse: nothing cut](docs/images/608-mouse-clear-off-the-plate-nothing-cut.png) |
+| ![iPhone: back on the plate — the notch](docs/images/604-iphone-back-on-the-plate-the-notch.png) | ![Mouse: the notch, back](docs/images/609-mouse-back-on-the-plate-the-notch.png) |
+
 
 ## 2026-11-30 — pull and press: a frame holds a circle's radius, and a region remembers where it was pressed (bug 87 fixed)
 
