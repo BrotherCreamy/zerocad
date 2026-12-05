@@ -5,7 +5,7 @@
 // add solid and surface fillet tools if possible"*, *"also fillets and
 // chamfers for surfaces"*.
 //
-// **The verbs are shared, told apart by what they are handed** (vetoable,
+// **The verbs are shared, told apart by what they are handed** (yours to overrule,
 // TODO.md's register). The sketch already owns `trim`, `extend` and `offset`
 // for curves, and the typed `fillet` and `chamfer` are the sketch's corner and
 // the solid's edges: each of them, given a surface first (`s1`), is the

@@ -35,5 +35,5 @@ defineWorkbench("part", { label: "Part", modules: ["core", "sketch", "solids", "
 defineWorkbench("drawing", { label: "Drawing", modules: ["core", "sketch", "dimensions", "files", "organiser", "constraints", "interface"] }, "builtin");
 // Surfaces (docs/plans/surfaces.md): the part's modules exactly — surfacing is
 // done beside solids, and the round and chamfer tools that fillet surfaces are
-// the solids module's — named for the owner to find it by. Vetoable (TODO.md).
+// the solids module's — named for the owner to find it by. Yours to overrule (TODO.md).
 defineWorkbench("surfaces", { label: "Surfaces", modules: ["core", "sketch", "solids", "surfaces", "dimensions", "step", "files", "organiser", "constraints", "interface"] }, "builtin");

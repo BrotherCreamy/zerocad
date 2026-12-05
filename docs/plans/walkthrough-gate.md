@@ -191,7 +191,7 @@ body's answer only when the kernel forgets its chain — on an answer of the
 kernel's own to a program without it. `test/bodies.test.ts` has the case,
 through the in-process Worker; it fails without the one-line fix.
 
-## Decisions, each vetoable (also in TODO.md's register)
+## Decisions, each yours to overrule (also in TODO.md's register)
 
 - **A cap's normal stays a datum**, as the register had it; **the datum
   reads the frame's normal while the chord is square to it within

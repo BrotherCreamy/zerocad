@@ -19,7 +19,7 @@ TODO.md's Done entry: ⚠ the journal's list is `regen`'s shape, `hole("e1",
 gone hole is filled on the way; ⚠ `unhole` takes the recorded islands inside
 the hole too; ⚠ `del` journals the `unhole` it implies, then its primitives;
 ⚠ a hole's member made construction fills the hole (the decision, in the
-register, vetoable), an outline member is still refused; ⚠ `edit` journals
+register, yours to overrule), an outline member is still refused; ⚠ `edit` journals
 nothing, like `arm`, so it is not in the replay table; ⚠ two unlisted dialogs,
 `edit extrude` and `edit revolve`, with the feature as the tool's target; ⚠ the
 edit dialog's second click is a click on the region itself, its clicks are
@@ -159,6 +159,6 @@ screenshots of each.
 CHANGELOG at the top quoting the owner; TODO.md: tick, and record in the
 register the decision — *a region's membership is its outline plus the loops
 confirmed as holes, never re-inferred from coplanarity; click-to-pick proposes
-the loops inside* — as vetoable; STATUS; `help()` and the README's extrude
+the loops inside* — as yours to overrule; STATUS; `help()` and the README's extrude
 section; CONVERSATION_LOG with the rejected design (live binding: the region
 follows whatever is inside the outline) and why the owner rejected it.

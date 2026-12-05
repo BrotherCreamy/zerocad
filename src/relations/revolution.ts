@@ -360,7 +360,7 @@ function turnDuals(k: Dual[], v: Dual[], angle: number): Dual[] {
  * nothing else holding it the profile may turn about the axis as a whole,
  * which is still the same solid turned. The frame's points (a profile edge on
  * a frame's axis) are a datum, and on the axis already, so they take no row.
- * Vetoable (TODO.md's register).
+ * Yours to overrule (TODO.md's register).
  *
  * The profile is the bases of the pairs: an end face's bases for a partial
  * turn, and for a whole turn — which twins nothing — its entities paired with

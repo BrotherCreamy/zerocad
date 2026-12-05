@@ -97,7 +97,7 @@ depth, hidden and step tests.
 CHANGELOG at the top quoting the owner; ARCHITECTURE (the kernel's layer,
 the evaluation, naming, what is relational and what is derived); the
 register (SMLib ships; modes and their defaults; bodies; twins' fate) as
-vetoable; STATUS; README; `help()`; the spec marked built.
+yours to overrule; STATUS; README; `help()`; the spec marked built.
 
 ## As built (2026-11-04)
 

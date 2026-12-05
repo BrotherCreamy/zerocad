@@ -44,7 +44,7 @@ toolbar tests.
   - A small mark in the button's corner says a group is there (a triangle,
     two pixels; look at it at 1× and 3×).
 - **Grouping is a table in `tool.ts`**, beside `TOOL_ICONS`' style, and the
-  default is this (vetoable in TODO.md):
+  default is this (yours to overrule in TODO.md):
   - `select`, `hand` — the engine's, never grouped;
   - `point`, `line` — alone, the two most used;
   - **shapes**: `rectangle`, then `polygon`, `slot` as they arrive;
@@ -87,7 +87,7 @@ other packages land. LOOK at each picture.
 ## Docs
 
 CHANGELOG at the top quoting the owner; the register (groups and the default
-table; press-and-slide on touch) as vetoable; STATUS; README's toolbar
+table; press-and-slide on touch) as yours to overrule; STATUS; README's toolbar
 paragraph; `help()`; the spec marked built with the deviations.
 
 ## As built
@@ -137,7 +137,7 @@ and tap an item. A plain tap arms the button's tool and opens nothing. The
 button holds the pointer (`setPointerCapture`) and finds the item by
 position at the lift; the canvas recogniser is untouched.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **The flyout holds the whole group, the current one outlined**, not only
   "the rest": a family is easier to read whole, and the current member is

@@ -1,6 +1,6 @@
 # Plan: no world frame — coordinate frames are entities
 
-> **Revised 2026-11-04 by [`frameless-curves.md`](frameless-curves.md)** (vetoable
+> **Revised 2026-11-04 by [`frameless-curves.md`](frameless-curves.md)** (yours to overrule
 > in the register): every document now has one fixed, built-in origin, which
 > is what `fix` and the axis helpers mean with no default frame. What stays
 > of this plan is that nothing else makes a frame unless asked.

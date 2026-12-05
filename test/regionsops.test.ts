@@ -325,7 +325,7 @@ test("pre-explicit-regions: e1's holes, two of them taken in by the old inferenc
 
 // --- a face a region names, deleted -----------------------------------------------------
 
-// The decision (vetoable, TODO.md): the region loses the face — as deleting a
+// The decision (yours to overrule, TODO.md): the region loses the face — as deleting a
 // hole's circle filled the hole before regions — rather than the deletion
 // being refused. Its first face going takes the region, as an outline's going
 // takes the feature.

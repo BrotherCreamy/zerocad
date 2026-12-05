@@ -218,7 +218,7 @@ The gaps were elsewhere:
   on screen if it would land off it (found on the iPhone).
 - **A spline, and any declared kind, is in focus** by the points it is
   built of.
-- Every choice above is in TODO.md's register, vetoable.
+- Every choice above is in TODO.md's register, yours to overrule.
 
 Not built, and why:
 

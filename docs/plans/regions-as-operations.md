@@ -72,7 +72,7 @@ organiser's rows. LOOK at each.
 CHANGELOG at the top quoting the owner (both quotes); ARCHITECTURE: the
 rule, in a section of its own, with the three algebras (faces → regions,
 surfaces → surfaces, solids → bodies); the register (regions as operations;
-holes as aliases; the surfaces rule) as vetoable; STATUS; README; `help()`;
+holes as aliases; the surfaces rule) as yours to overrule; STATUS; README; `help()`;
 the spec marked built with the deviations.
 
 ## As built (2026-11-05)
@@ -170,7 +170,7 @@ the feature: the cascade takes the features, then `deleteRegion`.
 `del("rg1")` takes the features on it (their sketch kept) and the region.
 Tested both ways round, with one undo bringing the face and the step back.
 
-**Deviations, each a decision, vetoable** (TODO.md's register):
+**Deviations, each a decision, yours to overrule** (TODO.md's register):
 
 - **A bare face is its loop's whole inside, and nothing is proposed.** The
   spec's "a bare face is a region of one operation" read with the owner's

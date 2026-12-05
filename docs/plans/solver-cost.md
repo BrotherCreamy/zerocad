@@ -101,7 +101,7 @@ frame has 16 ms, that is the difference between a drag and a stutter.
 - For 3: a test that the par-to-axes row has the non-zero count the chosen
   fix gives, so a later change that widens it again is caught.
 
-## Vetoable, to be written into the register when built
+## Yours to overrule, to be written into the register when built
 
 - A size is "kept" to what can be seen (a thousandth), not to 1e-9.
 - The pull is on the drifted sizes and one ring of neighbours, not on the
@@ -283,7 +283,7 @@ perp pair, pulled; a drift of 1e-7 left alone (one solve); `par(line,
 axis)` reading six variables and a row at most six non-zeros. Unit total
 2143 (2137 before).
 
-### Vetoable (written into the register)
+### Yours to overrule (written into the register)
 
 - `DRIFT` is 1e-6 of the size, not a thousandth and not a share of L.
 - Every held size of the component is pulled, not one ring.

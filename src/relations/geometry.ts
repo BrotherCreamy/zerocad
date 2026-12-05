@@ -942,7 +942,7 @@ export function symmetric(model: Model, aName: string, bName: string, lineName: 
  * direction relations read `"f1.x"` as a heading; `on` still refuses it (a
  * point on an axis is `fix`'s to say, in the frame's coordinates). A mirror
  * needs a place as well as a heading, and a frame's axis has one — its
- * origin — so `sym` takes it. Vetoable (TODO.md).
+ * origin — so `sym` takes it. Yours to overrule (TODO.md).
  */
 function symmetricAxis(model: Model, aName: string, bName: string, ref: string): string {
   const axis = parseAxisRef(ref)!;

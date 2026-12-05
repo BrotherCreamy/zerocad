@@ -96,7 +96,7 @@ about what the drawing looks like with the chrome laid over it.
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE ("The chrome floats"
 gains the overlay forms and the lock); the register (the overlay forms per
-pane, the halo, the opaque exceptions, the lock's rules) as vetoable;
+pane, the halo, the opaque exceptions, the lock's rules) as yours to overrule;
 STATUS; README's panels paragraph; `help()`; the spec marked built with the
 deviations.
 
@@ -163,7 +163,7 @@ still locked"* (a longer first wording was clipped by the corner's room on a
 landscape phone — seen in the picture); the re-fit is not stored, and turning
 back puts every pane where it was locked (e2e).
 
-Deviations and additions — each a decision, vetoable (also in `TODO.md`'s
+Deviations and additions — each a decision, yours to overrule (also in `TODO.md`'s
 register):
 
 - **A mouse over a see-through pane brings its box back, not its docked

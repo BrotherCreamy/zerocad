@@ -72,7 +72,7 @@ LOOK at each picture.
 CHANGELOG at the top quoting the owner; ARCHITECTURE ("The chrome floats":
 sequences, not pushes); `panels-push.md` marked superseded where it is; the
 register (sequence per edge, swap for floating, wrap then refuse) as
-vetoable; STATUS; README's panels paragraph; `help()`; the spec marked built
+yours to overrule; STATUS; README's panels paragraph; `help()`; the spec marked built
 with the deviations.
 
 ## As built
@@ -170,7 +170,7 @@ something a drag does.
 
 Pictures: docs/images/224–230 and 231–235, each looked at (below, *Pictures*).
 
-Deviations and additions — each a decision, vetoable (also in `TODO.md`'s
+Deviations and additions — each a decision, yours to overrule (also in `TODO.md`'s
 register):
 
 - **The sequence is read, not stored.** The spec has the order kept as a list

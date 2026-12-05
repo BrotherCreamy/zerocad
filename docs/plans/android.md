@@ -96,7 +96,7 @@ the cutout and the bar insets above all.
 
 CHANGELOG at the top quoting the owner; the register (Android's scale
 factor and how measured; the back-gesture rule; which browsers are tested)
-as vetoable; STATUS; README's install paragraph for Android; `help()`; the
+as yours to overrule; STATUS; README's install paragraph for Android; `help()`; the
 spec marked built with the deviations.
 
 ## As built
@@ -288,7 +288,7 @@ machine, so ranges):
   machine's cores — not proven. Recorded, not fixed: starting the Worker when
   the first feature is made would take it off the arming.
 
-### Deviations and corrections — each a decision, vetoable
+### Deviations and corrections — each a decision, yours to overrule
 
 - **Corrected: the `.json` share refusal is Chromium's on Android too**, not
   Safari's. Chromium's Android share service

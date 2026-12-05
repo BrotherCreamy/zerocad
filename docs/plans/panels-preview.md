@@ -72,7 +72,7 @@ suite unchanged. LOOK at each picture: a ghost must read as a ghost.
 ## Docs
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE ("The chrome floats"
-gains the preview); the register (ghosts; Escape; the settle) as vetoable;
+gains the preview); the register (ghosts; Escape; the settle) as yours to overrule;
 STATUS; README's panels paragraph; `help()`; the spec marked built with the
 deviations.
 
@@ -159,7 +159,7 @@ stand-in for an iPhone 13**, whose A15 is faster than one of these cores
 divided by four on most work: these are a ceiling to hold against a frame,
 not the phone's numbers.
 
-Deviations and additions — each a decision, vetoable (also in `TODO.md`'s
+Deviations and additions — each a decision, yours to overrule (also in `TODO.md`'s
 register):
 
 - **One step, not the path replayed** (see the rule above). A consequence: a

@@ -95,7 +95,7 @@ chrome looks.
 
 CHANGELOG at the top quoting the owner; `chrome-logo-scale.md`'s 44 rule
 amended (the target follows the size, 44 at the device's 100 %); the
-register (the scaled target, the 32 floor, the 0.8 share) as vetoable;
+register (the scaled target, the 32 floor, the 0.8 share) as yours to overrule;
 STATUS; `help()`'s `ui()` paragraph; the spec marked built with the
 deviations.
 
@@ -273,7 +273,7 @@ as before. The toolbar's button count per device is unchanged (it is the
 tools'); its lines are what the new pitch gives, and the tests read them
 rather than hard-coding them.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **The target is measured against the form factor, not the whole of
   `deviceScale`.** The spec says `base` is the device's own 100 %

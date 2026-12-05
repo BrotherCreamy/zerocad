@@ -99,7 +99,7 @@ drawn in the conflict ink and deleted from the status. LOOK at each.
 CHANGELOG at the top quoting the owner; ARCHITECTURE (diagnosis: what the
 kernel exposes and what the model maps; the layer rule kept); the register
 (the relation names, `horizontal`/`vertical` as expansions, driven
-dimensions, the free ink) as vetoable; STATUS; README; `help()`; the spec
+dimensions, the free ink) as yours to overrule; STATUS; README; `help()`; the spec
 marked built with the deviations.
 
 ## As built
@@ -193,7 +193,7 @@ maps each to the relation whose `model.relation` collected it, and names a
 block no relation owns by its label. Two `dist`s on one line name exactly
 those two.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **`tan` at a shared end changed residual** (what "first-class" took). The
   distance form, |(ctr − p) ∧ u|/|u| = r, is a double root where a line

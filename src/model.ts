@@ -3989,7 +3989,7 @@ export class Model {
    *   and the solver never moves one off it — so a fully dimensioned
    *   rectangle on the ground would otherwise read free forever in z, which
    *   is not what a sketcher means by free and not what Onshape says. A point
-   *   *off* both planes — 3D geometry proper — is counted in full. Vetoable,
+   *   *off* both planes — 3D geometry proper — is counted in full. Yours to overrule,
    *   in TODO.md.
    *
    * **Redundant**: a relation every row of which the rows stored before it

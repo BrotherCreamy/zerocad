@@ -93,7 +93,7 @@ impossible to tell which was the original and which is the derivative."*
   again (drawing the missing line on either profile, which twins at once)
   makes it a solid again. If the kernel cannot build the open walls, say so
   in As built and fall back to: no body, the row marked *open*, the
-  geometry all still there. Vetoable; in the register.
+  geometry all still there. Yours to overrule; in the register.
 - **Sketch trim on a twinned profile**: *"If they are truly twinned
   profiles, then reining in one side should trim on the other also."* This
   **replaces Design 4**: a trim, extend, split or power-trim on one profile

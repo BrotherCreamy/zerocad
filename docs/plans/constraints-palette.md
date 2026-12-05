@@ -68,7 +68,7 @@ about, on a phone" ticked; the spec marked built.
 ## As built (2026-11-09)
 
 Every point of the design above is built, with these deviations and
-decisions, each also in TODO.md's register as vetoable:
+decisions, each also in TODO.md's register as yours to overrule:
 
 1. **Palette** (`src/constraints.ts`, pure `paletteFor` + a thin DOM half;
    the pane in index.html as `data-panel="constraints"`). Sections: *relate

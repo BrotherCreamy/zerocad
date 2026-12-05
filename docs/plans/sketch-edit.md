@@ -82,14 +82,14 @@ sketch, undo, save and open, extrude the result. LOOK at each picture.
 ## Docs
 
 CHANGELOG at the top quoting the owner; the register (each op's rule for
-what it refuses and what it cascades; the pattern naming) as vetoable;
+what it refuses and what it cascades; the pattern naming) as yours to overrule;
 STATUS; README; `help()`; the spec marked built with the deviations.
 
 ## As built (2026-11-06)
 
 Branch `claude/sketch-edit`, from `claude/resume-tasks-o7q02e` after
 workbenches and regions as operations. Where it differs from the design above
-it is marked ⚠; each ⚠ is also in TODO.md's register, as vetoable.
+it is marked ⚠; each ⚠ is also in TODO.md's register, as yours to overrule.
 
 **By file.** New: `src/sketchedit.ts` (the seven operations, `trimPiece`,
 `extendReach`, `planOffset`, `walkChain`, `chainThrough`, `patternNames`),
@@ -141,7 +141,7 @@ the question) leaves such a feature as it was, trim refuses: a trim's whole
 point is to change a profile, and leaving the solid on the old one would be
 a model the drawing contradicts.
 
-**The pattern naming** (vetoable): copy k of `l1` is `l1_k`, k from 2 — the
+**The pattern naming** (yours to overrule): copy k of `l1` is `l1_k`, k from 2 — the
 seed is instance 1, and the count includes it — for every entity a pattern
 copies, points included; a second pattern of the same seed takes a letter,
 `l1_2b`, then `l1_2c`. **Deleting the seed deletes no copy**: what named the
@@ -172,7 +172,7 @@ offset, mirror, pattern, round, chamfer; it wraps into two lines on a phone):
   count, step x / y (or angle) in the panel, ✓; a circular one asks for its
   centre (a point, or a circle or arc for its centre) after the first ✓.
 
-**Deviations and additions, each a decision, vetoable:**
+**Deviations and additions, each a decision, yours to overrule:**
 
 - ⚠ **The sketch chamfer's tool is `bevel`**: `chamfer` is the solid's edge
   tool on the same button (solid-fillets.md), and a tool's name is one word.

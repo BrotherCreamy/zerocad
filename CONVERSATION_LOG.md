@@ -1730,7 +1730,7 @@ has the room — until the first full run of the suite: twenty-five tests
 clicked drawing under the pane's default place at the right edge, every one
 refused by the harness's `at`. Those clicks are where people draw; the pane
 starts hidden on a desktop too, and the behaviour is one story on every
-device. Written down as the first vetoable choice: if the owner says "show
+device. Written down as the first yours to overrule choice: if the owner says "show
 from start" of this pane too, it is one array in main.ts.
 
 **Three rows, not the spec's four.** Four rows plus the strip's reach put the
@@ -2688,7 +2688,7 @@ claim, and the e2e now plays Android's refusal, not a share that works.
 **The preview is the drop at this spot, and that came from review.** The first
 build ran `dragStep` move by move on the drag's own copy, which is what the
 panels used to do live. It kept the push's memory: a ghost pushed on the way
-stayed pushed when the hand drew back. I wrote that down as vetoable, reading
+stayed pushed when the hand drew back. I wrote that down as yours to overrule, reading
 "the rules of the push are unchanged" as covering the push's memory, and
 reading the spec's "lifting back where it started commits nothing" as having
 allowed for it. The review rejected it on the owner's own words: "show how
@@ -2914,7 +2914,7 @@ too was the spec's wish; doing it would have meant routing every fast path in
 loops, picking, faces, projection and the renderer through facets, a change
 with no test that could see it and a large surface for a regression the e2e
 suite might not. The ellipse was the one with a grep to pass, and it did; the
-five are written up as vetoable.
+five are written up as yours to overrule.
 
 **The re-cut was proved against the build before, not against itself.** The
 oracle was the same e2e results failure for failure (the base branch already
@@ -3018,7 +3018,7 @@ fresh document hold nothing in z, truly; the solver never moves them; and an
 Onshape user calls a fully dimensioned sketch fully defined. Counting z would
 have left every drawing "free" forever and made the ink useless, so a point
 lying on the drawing plane or the ground is not counted free off it. Written
-down as vetoable.
+down as yours to overrule.
 
 **`tan` changed because the analysis found it.** The first unit test of a
 tangent join failed at 2e-7 residual and a point 0.002 off — the distance
@@ -3524,7 +3524,7 @@ is pushed along the top. Bottom right, level with the log, cost one suite (a
 drag to that corner) and one pixel sample. On a phone no corner is free: the
 touch suite draws in the middle, and the pane in either orientation covers a
 third of what is left. So a phone starts with it hidden, a tick away in the
-app menu, and the panel manager learnt `hiddenAtFirst`. Vetoable, and said so
+app menu, and the panel manager learnt `hiddenAtFirst`. Yours to overrule, and said so
 in the register.
 
 ### Select and the Hand: a state given a button, and a press read differently
@@ -7735,7 +7735,7 @@ pane taken diagonally into the corner under the logo still reaches the edge).
 drops are refusals: where the push used to make room, nothing does. The
 sharpest case is the toolbar along the top of an upright phone — the
 organiser and the action strip are under the logo's row and nothing moves
-them. Left in place, said on the ghost, and vetoable.
+them. Left in place, said on the ghost, and yours to overrule.
 
 **Overturned on review, the same day.** The coordinator read the third of
 drops refused, and the picture of the toolbar at the top doing nothing, as a

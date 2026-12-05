@@ -118,7 +118,7 @@ relation/operation split), `constraint-deletion.md`, `src/model.ts`
 
 - CHANGELOG at the top, quoting the owner.
 - ARCHITECTURE: diagnosis, and what a conflict is now.
-- The register entries, vetoable: ε, rollback, the minimal set, when it runs.
+- The register entries, yours to overrule: ε, rollback, the minimal set, when it runs.
 - STATUS.
 - `help()` where it explains CONFLICT.
 - The spec marked built, with its deviations.

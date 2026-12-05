@@ -133,7 +133,7 @@ Built on `claude/trim-everything` (2026-11-08), from
   `src/persist.ts` (an elliptical arc's minor and normal saved),
   `src/tools/gestures.ts` (the table).
 
-Deviations and decisions, each in TODO.md's register and vetoable:
+Deviations and decisions, each in TODO.md's register and yours to overrule:
 
 - **The spec said `intersect.ts`**, but that file is screen space, and it
   already crosses polylines, which is how an ellipse and a spline reach it.

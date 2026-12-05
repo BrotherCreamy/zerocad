@@ -10,7 +10,7 @@ does, what old files relied on, and every deviation. The owner:
 > whatever organisation method you decided on. There needs to be a pane for
 > that."*
 
-**The organisation method, decided here (vetoable in TODO.md's register):**
+**The organisation method, decided here (yours to overrule in TODO.md's register):**
 keep the groups that are built (`docs/plans/groups.md`): overlapping sets
 that own nothing and imply nothing, with hide/show as document state — and
 add the one thing they lack, an **open group** that new geometry joins. The
@@ -79,7 +79,7 @@ there; under a finger, in both orientations. LOOK at it.
 ## Docs
 
 CHANGELOG at the top quoting the owner; the register (the organisation
-method, the open group, groups may be empty) as vetoable; STATUS; README;
+method, the open group, groups may be empty) as yours to overrule; STATUS; README;
 `help()`; the spec marked built.
 
 ## As built
@@ -122,7 +122,7 @@ because the group had gone. Today that step would fail `"g1" already exists`
 version-11 (or older) `removeFrom` that empties a group is followed by the
 `ungroup` that build did silently.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **Translated, not marked.** The spec suggested an expansion marker, as
   features have. An `ungroup` makes no names, so writing it into the old

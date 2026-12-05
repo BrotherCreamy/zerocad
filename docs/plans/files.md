@@ -105,7 +105,7 @@ passes.
 CHANGELOG at the top, quoting the owner, and saying plainly what an iPhone
 cannot do; README's phone section (how to open and share on an iPhone,
 where files go); the register (autosave on by default, saving on a phone is
-the share sheet, the shortcuts) as vetoable; STATUS; `help()`; the spec
+the share sheet, the shortcuts) as yours to overrule; STATUS; `help()`; the spec
 marked built.
 
 ## As built

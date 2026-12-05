@@ -494,7 +494,7 @@ const SNAP_PX = 6;
 /**
  * The round values a drag of the depth snaps to: the first of 1, 2 and 5 ×
  * 10ⁿ that is at least `SNAP_PX` on screen at `perUnit` pixels per unit — so
- * zoomed out a drag goes in fives or tens, zoomed in in tenths (vetoable).
+ * zoomed out a drag goes in fives or tens, zoomed in in tenths (yours to overrule).
  */
 export function depthStep(perUnit: number): number {
   return niceStep(SNAP_PX / Math.max(1e-9, perUnit));

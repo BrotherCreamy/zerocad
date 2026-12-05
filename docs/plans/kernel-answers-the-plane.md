@@ -128,7 +128,7 @@ where two curves meet, the cells the pieces bound, which face a tangent
 piece's middle lies in, whether a point is inside a loop's face, a point
 inside a face, a face's area.
 
-**Three decisions the kernel could not take, taken here and vetoable:**
+**Three decisions the kernel could not take, taken here and yours to overrule:**
 
 1. **Two curves lying along each other** (the intersector reports an
    overlap). In separate connected pieces of the drawing (a revolved

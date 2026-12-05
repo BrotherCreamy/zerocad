@@ -39,7 +39,7 @@ otherwise.
   loops, crossings, inside tests, areas and interior points are SMLib's —
   its topological editing (`MakeEdgeInFace` on a square face per connected
   piece), its intersector, `Point3DClassify`, `SmApiFaceComputeArea`. Ours
-  is the bookkeeping. Each vetoable:
+  is the bookkeeping. Each of these is yours to overrule:
   - **In the page, synchronously, not in the Worker** — the answer must be
     current for the click and the frame; measured a few ms at the
     walkthrough's scale, tens on a hundred separate loops (CHANGELOG).
@@ -71,7 +71,7 @@ otherwise.
 
 - **A shell is a modifier of one body, kept with the fillets** (2026-11-30,
   branch `claude/shell`; docs/plans/shell.md, the owner's *"yes"* and
-  *nothing is consumed*). Each vetoable:
+  *nothing is consumed*). Each of these is yours to overrule:
   - **`shell("e1", 2, ["e1.lid"])`** — the body first, the wall, then the
     faces left open; **no faces is a closed hollow** (the kernel builds one;
     the spec said zero or more). `setOpen("e3", [...])` is the dialog's.
@@ -109,7 +109,7 @@ otherwise.
 - **The walkthrough gate runs before anything else; a cap's datum stands
   still; the page keeps a body's answer while the kernel keeps its chain**
   (2026-11-26, branch `claude/walkthrough-gate`, bugs 85 and 86;
-  docs/plans/walkthrough-gate.md). Each vetoable:
+  docs/plans/walkthrough-gate.md). Each of these is yours to overrule:
   - **`npm run gate:walkthrough` is one file run alone, first** — the first
     ten minutes by finger and by mouse, every step on the model and the log;
     its main path is the Cut tool from the flyout at the default depth, the
@@ -157,7 +157,7 @@ otherwise.
   drawing's; an unbuilt cut is outline only; an extrude holds its profile
   flat; a drag stays on a held plane** (2026-11-26, branch
   `claude/flat-profile`, bugs 83 and 84; docs/plans/flat-profile.md). The
-  owner: *"the cut changed to add."* Each vetoable:
+  owner: *"the cut changed to add."* Each of these is yours to overrule:
   - **The curve rows' length is the chord's, the normal rows' the radius's**
     (`squareToProfile`, `DirectionRef.scale`, the extrusion's `.n` row) —
     the natural lengths, and what the register's lever entries below had
@@ -197,7 +197,7 @@ otherwise.
   the surface's own normal at each corner and the GPU blends the shade across
   it (`Face.vertexNormals`, `VisibleFace.shades`); measured along a row of
   pixels across a wall, the largest step between neighbours fell from 6–10
-  levels (a facet boundary at 10°) to 2–3. Each vetoable:
+  levels (a facet boundary at 10°) to 2–3. Each of these is yours to overrule:
   - **Smoothing, not finer tessellation.** Halving `ANGLE` doubles the faces
     (the filleted turn is 661 already) and the owner draws every frame on a
     phone; per-vertex colours add no vertex at all, and the frame measured
@@ -256,7 +256,7 @@ otherwise.
 - **A kept size is pulled by a probe and a finish, and a drift is what can
   be seen** (docs/plans/solver-cost.md, built 2026-11-12 on
   `claude/solver-cost`; the spec's two premises were measured first and
-  did not hold, CONVERSATION_LOG has the measurements). Each vetoable:
+  did not hold, CONVERSATION_LOG has the measurements). Each of these is yours to overrule:
   - **A size has drifted when it is off by 1e-6 of itself** (`DRIFT`) — the
     1e-6 review-solver asked lengths be kept to — not the spec's thousandth
     (a level line pinned at one end slides 1e-5 and must be carried whole)
@@ -298,7 +298,7 @@ otherwise.
   construction."*; docs/plans/fillets-one-thing.md, built, with review item
   7; format 22). The owner decided the kept corner, the identical outcome,
   the propagation and that anything can be construction. These are the
-  choices made building it, one line each. Each vetoable:
+  choices made building it, one line each. Each of these is yours to overrule:
   - **A cut corner's two lines and point stay exactly as they were, with
     every relation, and become construction**; the arc (or the chamfer's
     line), two shorter lines and two tangent points held `on` the lines are
@@ -380,7 +380,7 @@ otherwise.
   even know how to add a parallel relation. Maybe a little tooltip should pop
   up when I hover over (desktop) or select (phone) a tool."*;
   docs/plans/tool-howto.md, built). The choices made building it, each
-  vetoable:
+  yours to overrule:
   - **Three steps at most, and short**: a step is at most 68 characters, two
     lines of an iPhone 13's tip; `defineTool` refuses a fourth. Reason: no
     tip is then taller than 187 px on the phone, and it fits the chrome above
@@ -460,7 +460,7 @@ otherwise.
   with review item 4). The owner decided the peers, that deleting the extrude
   leaves both, that an edit to one is an edit to both, and that a trim lands
   on both. These are the choices made building it, one line each. Each
-  vetoable:
+  yours to overrule:
   - **A twin is a registry entry of its own, named for its partner**
     (`r3_e1`): so it can be picked, set, deleted and listed like any
     relation, and claims no name counter (old files' later names stay).
@@ -588,7 +588,7 @@ otherwise.
   the relation that made it** (review items 1 and 3 below, the owner's *"All
   good."*; docs/plans/review-solver.md, built 2026-11-12 on
   `claude/review-solver`; CONVERSATION_LOG has what was tried first). The
-  choices made building it, each vetoable:
+  choices made building it, each yours to overrule:
   - **The rows are an angle, not a sine or a cosine**: the turn that would
     make two unit directions parallel (`par`, `col`, a mirrored pair of
     lines, two arcs at a joint), square (`perp`, `tan` at a shared end), or
@@ -762,7 +762,7 @@ otherwise.
   good."*; the principle: *"correct relationships BETWEEN entities …
   bidirectional relationships everywhere by default"*;
   docs/plans/review-relations.md, built). The choices made building it, one
-  line each with its reason. Each vetoable:
+  line each with its reason. Each of these is yours to overrule:
   - **A wall is written `e1:l2`** — feature, colon, the entity it is swept
     from; caps stay `e1.lid`, `e1.base`. A colon and not a second dot,
     because what follows a dot is a word the model owns (`lid`, `x`,
@@ -864,7 +864,7 @@ otherwise.
   hovering over … it should come up with an on-plane constraint indicator
   before i click (and highlight the plane i am hovering over)"*;
   docs/plans/click-on-face.md, built). The choices made building it, each
-  vetoable:
+  yours to overrule:
   - **Per click, not per gesture**: every pointer event of a tool that
     places points is landed on the face drawn under the pixel, so a
     three-point circle's three points, a line's two ends and a spline's
@@ -934,7 +934,7 @@ otherwise.
 - **The constraints palette, as built (2026-11-09;
   docs/plans/constraints-palette.md).** The owner decided the palette and
   that it is a workbench module; these are the choices made building it,
-  each vetoable:
+  each yours to overrule:
   - **Hidden from the start, everywhere.** On a phone its rows are a
     finger's target tall and the pane is a third of the drawing; on a desktop
     its place, the right edge under the logo's row, is drawing twenty-five
@@ -997,7 +997,7 @@ otherwise.
   `docs/plans/no-sketch.md`, **built** (2026-11-12, `claude/no-sketch`),
   *As built* there. The question of whether the drawing's `N free` counts
   a flat drawing's freedom to leave its plane is **closed**: not a concern
-  now; left as it is. Each vetoable:
+  now; left as it is. Each of these is yours to overrule:
   - **"Plane" is the tool's name** (icon as it was): what it does is choose
     a plane to draw on. Not "Face" (Top, Front and Right are no faces) and
     not "Draw on" (a verb for a button). `arm("sketch")` stays as an alias
@@ -1148,7 +1148,7 @@ otherwise.
   missing adding in relations"*, *"bidirectional relationships everywhere by
   default"*; docs/plans/profiles-held.md). The owner decided the extrude's
   form, the perpendicular, the ink and the rectangle; these are the choices
-  made building them. Each vetoable:
+  made building them. Each of these is yours to overrule:
   - **The extrusion reads no direction**: one chord, the first point pair
     whose base is no frame's (`chordPair`), every other twin its base plus
     that chord, the chord `|reach|` long. Its sign is the geometry's — the
@@ -1205,7 +1205,7 @@ otherwise.
 - **The solid tools, made for a first-time user** (the owner, 2026-11-08:
   *"Flip button."* and *"I'm still not clear on how to use the extrude cut
   tool. It doesn't make sense to me. Make it more intuitive, along with the
-  other solid tools."*; docs/plans/solid-tools-intuitive.md). Each vetoable:
+  other solid tools."*; docs/plans/solid-tools-intuitive.md). Each of these is yours to overrule:
   - **Cut's default direction is into the material**: its depth is how far
     into the solid, and which way that is along the sketch's normal is
     whichever has more of every body's material along it (interior points of
@@ -1286,7 +1286,7 @@ otherwise.
 - **Smart dimension** (the owner, 2026-11-08: *"Dim tool needs to be similar
   in functionality to Solidworks smart dimension. I should be able to use it
   to dimension virtually anything. Distance between two faces of a solid, or
-  angle"*; docs/plans/smart-dimension.md). Each vetoable:
+  angle"*; docs/plans/smart-dimension.md). Each of these is yours to overrule:
   - **The pick priority is SolidWorks': vertex, then edge, then face**, by
     finger with the house's reach. Everything `pick` already finds (a point,
     a curve, a line, a kernel edge) comes first; a face only where nothing
@@ -1322,7 +1322,7 @@ otherwise.
 - **Every sketch curve trims; power trim; trim heads the modify button** (the
   owner, 2026-11-08: *"Also need trim for sketch entities"*). Spec:
   [`trim-everything.md`](docs/plans/trim-everything.md), **built**; its *As
-  built* has the detail. Each vetoable:
+  built* has the detail. Each of these is yours to overrule:
   - **The elliptical arc is a kind of its own** (`earc`, names `ea1`, …),
     declared through `EntityKindSpec` beside the ellipse. A trimmed ellipse
     becomes one under its own name, as a circle becomes an arc. Its ends are
@@ -1368,7 +1368,7 @@ otherwise.
 - **Every standard relation, offered for whatever is picked** (the owner,
   2026-11-08: *"Also need to figure out a way to do all the standard
   relations"*; docs/plans/relations-complete.md, whose *As built* is the
-  table). Each vetoable:
+  table). Each of these is yours to overrule:
   - **The ordering**: what is about the selection's mix first (Tangent for a
     line and a circle, Symmetric for two of a kind and a line), then what
     chains over many (Equal, Parallel, Horizontal, Vertical, Coincident,
@@ -1415,7 +1415,7 @@ otherwise.
   owner, 2026-11-08: *"I need a way to natively sketch on a plane without it
   being a special feature. It should just add 'on plane' relations to each
   entity as it gets sketched. Also when I select this mode it should go
-  normal to the plane/face"*; docs/plans/sketch-mode.md). Each vetoable:
+  normal to the plane/face"*; docs/plans/sketch-mode.md). Each of these is yours to overrule:
   - **The named planes are references, not frames**: Top is `"origin"`,
     Front `"origin.xz"`, Right `"origin.yz"` — and every frame's `"f1.xz"`,
     `"f1.yz"`. Front faces −y (+x right, +z up), Right +x (+y right, +z up).
@@ -1466,7 +1466,7 @@ otherwise.
 - **A solve that collapses geometry is a CONFLICT** (the owner, 2026-11-07:
   *"I'm able to add a parallel relation to a set of perpendicular relation
   lines. This is a bug"*; docs/plans/conflict-detection.md). Four choices in
-  it, each vetoable:
+  it, each yours to overrule:
   - **ε = 1e-6 of the drawing's size** (its box's diagonal). A measure (a
     line's length, a radius, an ellipse's axes, a spline's spacing, a frame's
     axes) above ε·L before a solve and below it after has collapsed. Measured
@@ -1817,7 +1817,7 @@ otherwise.
   work plane** (the owner, 2026-11-04: *"why everything need frame? why can
   not just put circle right there?"*). Spec:
   [`frameless-curves.md`](docs/plans/frameless-curves.md), **built**.
-  Vetoable, as built: a 3D circle or arc owns three normal variables, read
+  Yours to overrule, as built: a 3D circle or arc owns three normal variables, read
   normalised (no normalisation residual, no angles); a fixed built-in frame
   `origin` — not an entity, not journalled, never deleted, drawn in RGB — is
   what `fix`, `onplane` and `xaxis()` mean with no default frame; the curve
@@ -1844,7 +1844,7 @@ otherwise.
   beside it); a layout the resolver cannot find is an error on the page in
   development and a console warning in a built page, never drawn silently.
   It holds to 120 % on every phone, 160 % on most; the options panel is what
-  stops it first. Vetoable, as built: the phone's new places — portrait, the
+  stops it first. Yours to overrule, as built: the phone's new places — portrait, the
   strip and a strip-wide log under the logo's row with **the organiser
   beside them** in the top third; landscape, the strip, the log and the
   organiser down the right edge, the command line in the top row beyond the
@@ -1862,13 +1862,13 @@ otherwise.
   ([`solid-kernel-spike.md`](docs/plans/solid-kernel-spike.md)). After it:
   extrude/revolve as add, cut or new body; fillet and chamfer solid edges;
   shell, mirror, patterns; sketch on any face.
-  - **Spiked (2026-11-04): SMLib — vetoable.** Built from NVIDIA's source by
+  - **Spiked (2026-11-04): SMLib — yours to overrule.** Built from NVIDIA's source by
     our own recipe (`spikes/solid-kernel/smlib/build.sh`, pinned commit,
     Emscripten 4.0.15). It is 1.16 MB brotli, needs no wasm exception
     handling, and is Apache-2.0 throughout. All eleven test parts are valid
     and exact, coplanar cases included, and every face and edge name
     survived a rebuild with every dimension changed. It runs in a Worker;
-    rebuilding all eleven parts takes a median of 181 ms. **Vetoable
+    rebuilding all eleven parts takes a median of 181 ms. **Yours to overrule
     choices inside it:**
     - `-O2` over `-Oz` (0.2 MB more to download for 45 % more speed);
     - naming by *feature, role and profile member* tags that the kernel
@@ -1897,7 +1897,7 @@ otherwise.
 - **STEP export** (the owner, 2026-11-04: *"also, please add step export"*):
   exact B-rep, one body per feature, hand-written with no dependency,
   validated against OpenCascade outside the repo. Spec:
-  [`step-export.md`](docs/plans/step-export.md), **built**. Vetoable, as
+  [`step-export.md`](docs/plans/step-export.md), **built**. Yours to overrule, as
   built: **AP214**, not AP242 (the same solid entities; every AP242 reader
   reads AP214 and many AP214 readers read nothing newer); **one body per
   feature**, named for it — and an island in a hole a body of its own,
@@ -1913,7 +1913,7 @@ otherwise.
   tooltip"*; *"a frame should be coloured or something so I can tell the
   orientation. use rgb colours like solidworks"*). Spec:
   [`tooltips-rgb-frames.md`](docs/plans/tooltips-rgb-frames.md), **built**.
-  Vetoable, as built: every icon or short-word control has one tooltip —
+  Yours to overrule, as built: every icon or short-word control has one tooltip —
   name, what it does, the command it types, its key — after 400 ms under a
   mouse (at once moving to the next), and by a 500 ms hold under a finger,
   after which the lift does not press it; each tool says what it does in its
@@ -1982,7 +1982,7 @@ otherwise.
   (regions, chains, solids) are the next design conversation and would arrive
   as sections of the same pane. ✅ **Built** (2026-11-04):
   [`organiser.md`](docs/plans/organiser.md), every deviation in its *As
-  built*. Vetoable as built:
+  built*. Yours to overrule as built:
   - **Every entity made while a group is open joins it**, in the entry that
     made it — a tool's, a typed constructor's, an operation's (a fillet's arc,
     an extrude's twins); relations do not. One group at a time; it stays open
@@ -2058,7 +2058,7 @@ otherwise.
 
 - **A region's membership is its outline plus the loops confirmed as holes,
   never re-inferred from coplanarity; click-to-pick proposes the loops inside**
-  (2026-11-04; **vetoable**). The owner, verbatim: *"there should be some kind
+  (2026-11-04; **yours to overrule**). The owner, verbatim: *"there should be some kind
   of relationship between the loops > region > extrude"*, then *"I don't think
   coplanarity should be used as an automatic basis for deciding which entities
   to include in a region"*; on the proposal, *"do what you think is best"*.
@@ -2071,7 +2071,7 @@ otherwise.
   a proposed hole takes it out. *Rejected:* live binding — the region follows
   whatever is inside the outline (CONVERSATION_LOG). Spec:
   [`docs/plans/explicit-regions.md`](docs/plans/explicit-regions.md), built.
-  **Also decided here, vetoable:** flagging a recorded hole's member as
+  **Also decided here, yours to overrule:** flagging a recorded hole's member as
   construction **fills that hole** (journalled as the `unhole` it is), where
   construction.md had refused it — the loop has gone either way, and `del`
   of the circle does the same.
@@ -4423,7 +4423,7 @@ starts.
       built* has the size table, the menu heights measured (35 / 44 / 57 px
       at 80 / 100 / 130 % on an iPhone 13, an SE, a Pixel 7 and a Pixel
       Tablet, both ways up; 44 at all three before) and the table of where
-      everything-fits now stops. **Register, vetoable:**
+      everything-fits now stops. **Register, yours to overrule:**
       - **The target follows the interface size**: `target(m)` = 44 at the
         device's 100 %, in proportion to the spin box (35 at 80 %, 57 at
         130 %), every 44 in the coarse block `var(--target)`.
@@ -4435,7 +4435,7 @@ starts.
         owner: *"it hits an invisible edge, but then the padding of the
         palette expands out to touch the edge of the screen"*); at the sides
         and the top it is drawn at its rectangle.
-      - **Deviations, each vetoable**: the target is measured against the
+      - **Deviations, each yours to overrule**: the target is measured against the
         form factor, not the whole `deviceScale` the spec named — so a
         larger system text size grows targets too (measured against
         `deviceScale` a 130 % font drew no larger tools; android.e2e caught
@@ -4496,7 +4496,7 @@ starts.
       built* has the rules as built, the measurement (0.012 ms a move median;
       of 1 500 random phone gestures 5 % refused upright, 1 % on its side —
       32 % and 36 % in the first build, before the review had the others make
-      room) and pictures 224–235. **Register, vetoable:**
+      room) and pictures 224–235. **Register, yours to overrule:**
       - **The sequence is read from the positions at each press, not stored**:
         the layout's storage is unchanged, old layouts read into the order of
         their positions, `refit` and the bleed untouched. A reordered pair that
@@ -4539,15 +4539,15 @@ starts.
       1. [x] [`toolbar-groups.md`](docs/plans/toolbar-groups.md) first — one
          button per family with a flyout (hover or press-and-hold on a
          mouse; press-and-slide or long-press on a phone), so the dozen
-         tools below fit a phone. Default table in the spec; **vetoable**.
+         tools below fit a phone. Default table in the spec; **yours to overrule**.
          **BUILT (2026-11-05)** on `claude/toolbar-groups`. Register
-         (vetoable): **tools of one family share a button** — `TOOL_GROUPS`
+         (yours to overrule): **tools of one family share a button** — `TOOL_GROUPS`
          in `tool.ts`: shapes (rectangle, polygon, slot), curves (ellipse,
          spline), modify (fillet, chamfer, trim, extend, offset, mirror,
          pattern), everything else alone; eleven buttons today, fourteen
          when every package has landed; the button shows the member armed
          last, per viewer; **press-and-slide on touch** (8 px, 500 ms — the
-         recogniser's numbers, host code). Deviations, each vetoable (the
+         recogniser's numbers, host code). Deviations, each yours to overrule (the
          spec's *As built* has them all): the flyout shows the whole group,
          current outlined; a group's button has no tooltip of its own once it
          opens a flyout (its items do); a group of one is a plain button, so
@@ -4572,7 +4572,7 @@ starts.
       2. In parallel on that: [`sketch-shapes.md`](docs/plans/sketch-shapes.md)
          (polygon, slot, the ellipse as a new entity),
          **[x] sketch-shapes BUILT (2026-11-05)** on `claude/sketch-shapes`.
-         Register (vetoable): **polygon** — n corners, n sides sharing them,
+         Register (yours to overrule): **polygon** — n corners, n sides sharing them,
          `oncircle` × n on a construction circle about the centre, each side
          `eq` to the one before (not all to the first: the glyphs stacked
          five deep on a hexagon's first side); inscribed keeps that and adds
@@ -4636,7 +4636,7 @@ starts.
          own ink, conflicts naming their relations).
          - [x] **`sketch-relations.md` BUILT (2026-11-05)** on
            `claude/sketch-relations`; every deviation is in its *As built*.
-           Register (vetoable): **relations** `col`, `intersection`,
+           Register (yours to overrule): **relations** `col`, `intersection`,
            `pierce` (3D), `spacing`, `dia` (a settable dimension, `⌀`),
            `measure` (a **driven** dimension: no blocks, `d`-named, drawn in
            parentheses, live), `dist` to a line and between two lines, `eq`
@@ -4798,7 +4798,7 @@ starts.
         sketch plane, the gesture's stage drawn, what is in the plane in
         focus) — **[x] BUILT (2026-11-05)** on `claude/mode-feedback`; the
         spec's *As built* has the table of the chip's parts and every
-        deviation. Register (vetoable):
+        deviation. Register (yours to overrule):
         - **The plane is drawn**: the face it was taken from tinted green
           (the tools' green, lighter) and outlined in the green, fading and
           dimmed where it is behind the solid; a frame made the work plane a
@@ -4932,7 +4932,7 @@ starts.
           handler 1.9 ms median, 4.1–4.5 ms p95; the resolver alone under
           0.1 ms median, 0.6–0.7 ms p95; the opacity class costs no frame at
           the median.
-          **Vetoable, each a decision:**
+          **Yours to overrule, each a decision:**
           - **One step, not the path replayed.** The drop at a spot is one
             `dragStep` from the press — the resolver's own single step, its
             push along each axis in turn (the larger first) by the swept
@@ -5008,7 +5008,7 @@ starts.
           (measured, five ways). The halo measured 10–16.5 : 1 over a light
           lid (1.2–1.4 : 1 without it). Locked: no strip or grip drawn, a
           drag moves nothing and the chip says why, a rotation re-fits once
-          and says so. **Vetoable, each a decision:**
+          and says so. **Yours to overrule, each a decision:**
           - **A mouse over a see-through pane brings its box back, not its
             docked form**; a press on its content brings the docked form
             until the next press outside, for any hand. Under a mouse the
@@ -5071,7 +5071,7 @@ starts.
           its radius a label dragged on the drawing; identity by name through
           cuts; STEP B-splines read valid by OpenCascade both ways; 200
           rebuilds of the leaking case at 46 MB of 256 (150 kB a rebuild;
-          upstream's `main` is still the pin). **Vetoable, each a decision:**
+          upstream's `main` is still the pin). **Yours to overrule, each a decision:**
           - **Tangent chains on by default** (the option `tangent`); a chain
             runs on through an earlier fillet's end arc, as Onshape's does.
           - **Equal setback only** for the chamfer; two distances, or a
@@ -5824,7 +5824,7 @@ extended the way `defineTool` extends the tool registry would close it.
   along its run is now `3 px + gap ⁄ 2` at both ends: the first button is
   half a gap from the strip, the last half a gap from the end, and the run
   is unchanged, so no layout arithmetic moved. The 16 px floor on fields is
-  retired (`chrome-logo-scale.md`, vetoable by one check on the device).
+  retired (`chrome-logo-scale.md`, yours to overrule by one check on the device).
   Found on the way: fourteen buttons at a phone's 100 % ran one pixel onto
   an iPhone 13's command line and the line stepped aside to the right of
   the tray (the old fallback; three chrome tests failed on it, one because
@@ -5834,7 +5834,7 @@ extended the way `defineTool` extends the tool registry would close it.
   log on the phone, and five touch tests aimed at the drawing under them.
   Kept instead: **dimension and constrain share a button, the `relate`
   group** (`TOOL_GROUPS`), so the column is the thirteen the relations
-  package passed with. **Vetoable**: if you would rather have both buttons,
+  package passed with. **Yours to overrule**: if you would rather have both buttons,
   the wrap is the other answer and the touch tests re-aim. Open with it:
   the resolver still sizes a dragged or turned tray by the area alone, so
   a fourteenth button would run onto the line again; `trayRoom` is where
@@ -6868,7 +6868,7 @@ extended the way `defineTool` extends the tool registry would close it.
         deletion's primitives** (the deletion is still its expansion); a
         hole's corner point, which takes its wall, fills it too.
       - ⚠ **A hole's member made construction fills the hole** — the decision
-        the brief left open, in the register (vetoable). The outline's
+        the brief left open, in the register (yours to overrule). The outline's
         refusal now says *outline*, not *profile*.
       - ⚠ **`edit` is a command and not an operation**, like `arm`: it
         journals nothing, so it is in `replenv.ts` and not in the replay

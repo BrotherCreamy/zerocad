@@ -54,7 +54,7 @@ removed from the toolbar, keep claims). LOOK at each.
 
 CHANGELOG at the top quoting the owner; the register (one tool each, the
 gesture decides, lockable; the old names stay as typed shortcuts) as
-vetoable; STATUS; README; `help()`; the spec marked built.
+yours to overrule; STATUS; README; `help()`; the spec marked built.
 
 ## As built (2026-11-04)
 

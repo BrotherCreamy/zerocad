@@ -55,7 +55,7 @@ are asserted, and say where). LOOK at the toolbar in both orientations.
 ## Docs
 
 CHANGELOG at the top quoting the owner; the register (Select is "no tool",
-the Hand pans from anywhere, Space is a temporary hand) as vetoable; STATUS;
+the Hand pans from anywhere, Space is a temporary hand) as yours to overrule; STATUS;
 README; `help()`; the spec marked built.
 
 ## As built
@@ -72,7 +72,7 @@ undo); `src/panels.ts` (`ActionState.hand`, the phone's portrait default);
 `test/e2e/selecthand.e2e.ts` (8: four with a mouse, three under fingers in
 iPhone 13 portrait, one in landscape), one more in `test/touchlayout.test.ts`.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **Select and the Hand are the engine's, not classes in the registry.** A
   Tool is handed world coordinates and has no camera to pan, and the Hand's

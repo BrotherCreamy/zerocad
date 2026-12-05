@@ -2026,7 +2026,7 @@ mention it (a test greps them). `loops.ts` walks any kind whose frame has a
 second radius as the conic piece it already had; `faces.ts` treats any closed
 kind as a whole circle. Point, line, circle, arc and frame are still known by
 name — the vocabulary every fast path is written in — and the registry is
-asked for every other kind (vetoable, TODO.md). The kernel sees variables and
+asked for every other kind (yours to overrule, TODO.md). The kernel sees variables and
 residuals, as it always did.
 
 **A workbench is a named set of modules with its own tray.** `part` (the
@@ -2602,7 +2602,7 @@ organiser) and which are *controls* (the strip, the command line — they work
 through the tip but cannot be seen); bare drawing costs 1 a pixel, a control
 half, the drawing's middle third four, and of the places within a third of a
 tip of the least the first reading down wins, so tips of every height start
-at one line. The numbers are in TODO.md's register, each vetoable.
+at one line. The numbers are in TODO.md's register, each yours to overrule.
 
 ## The REPL is scoped, not sandboxed
 

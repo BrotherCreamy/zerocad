@@ -96,7 +96,7 @@ iPhone emulation); with no solid, the message and no file.
 CHANGELOG at the top quoting the owner, with what was validated and how;
 README (export, and what a receiving tool gets: one body per feature);
 the register (AP choice, one body per feature, hidden and construction left
-out) as vetoable; STATUS; `help()`; the spec marked built.
+out) as yours to overrule; STATUS; `help()`; the spec marked built.
 
 ## As built
 

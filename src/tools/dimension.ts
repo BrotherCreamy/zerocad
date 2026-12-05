@@ -66,7 +66,7 @@ const HOVER = "#e8a33d";
 
 export class DimensionTool extends Tool {
   static readonly options: OptionSpecs = {
-    // SolidWorks': a whole circle's diameter, an arc's radius — vetoable (TODO.md).
+    // SolidWorks': a whole circle's diameter, an arc's radius — yours to overrule (TODO.md).
     radial: { default: "auto", label: "circle size", choices: { auto: "⌀ circle, R arc", radius: "R", diameter: "⌀" } },
     driven: { default: false, label: "driven" },
     // No "measure only" row: on an iPhone a third row put the panel over the

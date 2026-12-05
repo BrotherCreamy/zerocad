@@ -147,7 +147,7 @@ seams the ellipse touched, listed there), `solids-kernel.md`,
 CHANGELOG at the top quoting the owner; ARCHITECTURE gets a section
 ("A module is the unit") and the layer diagram updated; the register
 (modules, the workbench table, the entity declaration, loading and its
-consent) as vetoable; STATUS; README; CONTRIBUTING (how to add a module —
+consent) as yours to overrule; STATUS; README; CONTRIBUTING (how to add a module —
 the cold-start test is that a person can add one from the docs alone);
 `help()`; the spec marked built with the deviations.
 
@@ -258,7 +258,7 @@ desktop) and Remove. A saved drawing records `modules: [{ name, hash, ops }]`;
 opened without one, `fromSaved` leaves its steps out and `afterOpen` shows the
 offer (`#wbmissing`).
 
-**Deviations and additions — each a decision, vetoable:**
+**Deviations and additions — each a decision, yours to overrule:**
 
 - **Point, line, circle, arc and frame are not declarations.** The layers
   know them by name and ask the registry for every other kind. The spec asked

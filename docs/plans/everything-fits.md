@@ -72,7 +72,7 @@ orientation.
 
 CHANGELOG at the top quoting the owner; the register (the tray wraps when a
 line will not fit — revising `tray-fixed-line.md`; everything fits, enforced;
-the organiser shown on a phone) as vetoable; STATUS; the spec marked built.
+the organiser shown on a phone) as yours to overrule; STATUS; the spec marked built.
 
 ## As built
 
@@ -116,7 +116,7 @@ development (which every e2e test's "no page errors" trips), a console
 warning in a built page — and the panels are drawn where the resolver left
 them.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **A tray's lines are a floor it asks for, `Placed.lines`, as well as what
   the room forces.** The spec says "one line when it fits along its edge".

@@ -108,7 +108,7 @@ sketch tool on faces.
 
 - CHANGELOG at the top, quoting the owner.
 - STATUS.
-- The register (vetoable):
+- The register (yours to overrule):
   - the pick priority;
   - Ø vs R defaults;
   - driven-instead-of-asking.
@@ -190,7 +190,7 @@ Every new relation is dimension-generic where it can be (`along`, `ang3`,
 ### Deviations from this spec
 
 - **Long-press is not "edit at once"**: it stays the menu, whose first item on
-  a label is Set value…. Double-click and double-tap open the value. Vetoable.
+  a label is Set value…. Double-click and double-tap open the value. Yours to overrule.
 - **Horizontal / vertical are `along`**, a distance along the drawing plane's
   axis, rather than a pair of new `hdist`/`vdist` ops: the house has no
   privileged x and y (a sketch on a tilted face has its own).

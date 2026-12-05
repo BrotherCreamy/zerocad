@@ -2,7 +2,7 @@
 
 **Status: built** (2026-11-05), on `claude/mode-feedback`, in parallel with
 `workbenches.md`. See *As built* at the end for every deviation, each
-vetoable.
+yours to overrule.
 The owner: *"at the moment, it is not obvious how the UI works. like when
 creating a sketch or a face or something - in active face mode or whatever,
 it isnt obvious to me that is whats happening. needs clearer visual/contextual
@@ -62,7 +62,7 @@ touch and fits tests.
 - **What is in the plane is in focus.** With a plane set, entities held on
   it (and the solid it belongs to) are drawn in full ink; everything else
   one step dimmed (a new ink in the quiet-geometry family), so the sketch
-  reads as a sketch. Vetoable; the dimming must not change picking.
+  reads as a sketch. Yours to overrule; the dimming must not change picking.
 - **Done.** `workplane(null)` ends the plane: the tint goes, the chip's
   first part empties, the camera stays. The sketch tool's face-lighting
   stays the way to start one. A phone gets the same chip; the Done is one
@@ -88,7 +88,7 @@ is about what is seen.
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE ("A sketch is a plane,
 and the plane is drawn"); the register (the chip's three parts; the tint;
-the focus dimming; Done) as vetoable; STATUS; README's first paragraphs;
+the focus dimming; Done) as yours to overrule; STATUS; README's first paragraphs;
 `help()`; the spec marked built with the deviations.
 
 ## As built (2026-11-05)
@@ -171,7 +171,7 @@ Everything else is drawn in `outOfFocusInk`: its colour taken 55 % of the way
 to the canvas's ground (`#0a0e13`), its hue kept. Picking is unchanged
 (e2e: a dimmed line is still picked).
 
-### Deviations, each a decision, vetoable
+### Deviations, each a decision, yours to overrule
 
 - **What is drawn, and focused on, is the work plane** (`workplane(…)`,
   which sketch on face sets), **not a default frame on its own.** The spec

@@ -315,7 +315,7 @@ words when typed without one — nothing in the model says where it is.
   the conflict; Up to face picked on a wall; the "placed" label on a cut
   through a revolve.
 
-## Vetoable, to be written into the register when built
+## Yours to overrule, to be written into the register when built
 
 - The drawn lid stands on the far face, not a tenth past it (5).
 - The far point is re-chosen by regeneration and never inside a solve (6).

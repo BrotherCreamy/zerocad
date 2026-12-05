@@ -61,7 +61,7 @@ the join, thicken, export. LOOK at each.
 ## Docs
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE's three-algebras
-section gains the surface column; the register as vetoable; STATUS;
+section gains the surface column; the register as yours to overrule; STATUS;
 README; `help()`; the spec marked built with the deviations.
 
 ## As built (2026-11-06)
@@ -128,7 +128,7 @@ was swept from takes the surface.
 SMLib carries edge attributes through a trim, so an uncut edge keeps its name
 (tested).
 
-### ⚠ The shared verbs — vetoable
+### ⚠ The shared verbs — yours to overrule
 
 The sketch already owns `trim`, `extend` and `offset`. `fillet` and `chamfer`
 already serve both the sketch (two lines) and the solid (a list of edges).
@@ -196,11 +196,11 @@ The build stays reproducible: only `scripts/solids/glue.cpp` and
    trimmed, planar, face or offset surface don't, and the refusal says so.
 3. **`offset` makes a new surface** and keeps the original. It is a head of
    its own, not a record in the original's chain, since an offset is usually
-   wanted beside its source. Vetoable.
+   wanted beside its source. Yours to overrule.
 4. **A closed shell, thickened, gives the hollow** between it and its offset
    (a tube with wall `d`), not the shell filled. Filling is `solidify`.
 5. **A pair fillet with no keep points trims to the larger piece** of each
-   surface. The tool always passes the clicks as keep points. Vetoable.
+   surface. The tool always passes the clicks as keep points. Yours to overrule.
 6. **Sketching on a surface** works where a planar surface lies on a loop of
    the drawing (one made from a loop or a region, or a body's face), through
    the sketch tool's own loop. Checked in a browser: the click typed
@@ -230,7 +230,7 @@ The build stays reproducible: only `scripts/solids/glue.cpp` and
     warning is "Surface forced to be periodic", on a whole turn.
 11. **The surfaces workbench has exactly the part workbench's modules**: the
     same toolbar under its own name, there so a user can choose it.
-    Vetoable.
+    Yours to overrule.
 12. **A trim's sign in a row is `−`**, not ✂, which didn't render in the
     interface's font.
 

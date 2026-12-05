@@ -188,7 +188,7 @@ defineModule("sketch", {
   // A group's members are in its button's order, the default first. A name no
   // module registers yet (spline, chamfer, …) is simply not on the button, and
   // a group none of whose members is registered shows no button at all.
-  // Vetoable (TODO.md).
+  // Yours to overrule (TODO.md).
   groups: {
     shapes: ["rectangle", "polygon", "slot", "region"],
     curves: ["ellipse", "spline"],
@@ -198,7 +198,7 @@ defineModule("sketch", {
     // **Trim first** (docs/plans/trim-everything.md): the owner asked for trim
     // while it was there, behind the fillet's face — the button's face is its
     // first member until another is armed, and trim is the edit a sketch is
-    // cleaned up with most (SolidWorks and Onshape put it on the bar). Vetoable.
+    // cleaned up with most (SolidWorks and Onshape put it on the bar). Yours to overrule.
     modify: ["trim", "fillet", "bevel", "extend", "offset", "mirror", "pattern"],
     // Dimension and constrain share a button (docs/plans/sketch-relations.md
     // gave each its own): both make relations, and as the fourteenth button
@@ -206,7 +206,7 @@ defineModule("sketch", {
     // the phone's 100 %, which sent the line to the right of the tray and put
     // its strip's hit box under the last button (measured, 2026-11-05). At
     // thirteen the column ends above the line, as it did when the relations
-    // package passed its own gate. Vetoable (TODO.md).
+    // package passed its own gate. Yours to overrule (TODO.md).
     relate: ["dimension", "constrain"],
   },
   icons: {

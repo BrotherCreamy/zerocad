@@ -74,14 +74,14 @@ picture — the shading across the blend above all.
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE (edge selection; a
 fillet as a chain feature); the register (tangent-chain default; equal
-setback; what is out of scope) as vetoable; STATUS; README; `help()`; the
+setback; what is out of scope) as yours to overrule; STATUS; README; `help()`; the
 spec marked built with the deviations.
 
 ## As built (2026-11-05)
 
 Built on `claude/solid-fillets`, from `claude/resume-tasks-o7q02e` at the
 mode-feedback merge. Where it differs from the design above it is marked ⚠;
-each ⚠ is also in TODO.md's register, as vetoable.
+each ⚠ is also in TODO.md's register, as yours to overrule.
 
 ### Kernel edges, pickable
 

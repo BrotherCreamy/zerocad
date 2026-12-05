@@ -1698,7 +1698,7 @@ export function mirror(model: Model, names: string | string[], line: string, res
  * seed is instance 1 — for every entity a pattern copies, points included, so
  * a copy says what it is a copy of. A second pattern of the same seed takes a
  * letter, `l1_2b`, and the next `l1_2c`: the first letter none of its names
- * is taken under. Recorded in the register (TODO.md), vetoable.
+ * is taken under. Recorded in the register (TODO.md), yours to overrule.
  */
 export function patternNames(model: Model, seed: readonly string[], n: number): (name: string, k: number) => string {
   const letters = ["", ..."bcdefghijklmnopqrstuvwxyz"];

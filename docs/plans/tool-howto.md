@@ -173,7 +173,7 @@ words, then each line was done. What came out differently:
   there; with it merged in, picture 482 (retaken) shows the two lines
   parallel at their own lengths.
 
-### Deviations and additions — each a decision, vetoable (TODO.md's register)
+### Deviations and additions — each a decision, yours to overrule (TODO.md's register)
 
 1. **An element of its own for the chosen tip** (`#chosentip`), not the
    tooltip's. The spec says "its tip"; they look the same. The reason is in

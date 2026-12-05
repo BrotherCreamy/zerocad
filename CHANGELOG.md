@@ -18,6 +18,14 @@ phone-fit tests, failed by an extra start-up log line that made a third line
 in the log's tail on the smallest phones; the line is gone, and the full
 suite rerun on the final code. No pictures: nothing visible changed.*
 
+*Checks after the merge (`44f85c8`, on the working branch, the solid kernel
+built from this glue): typecheck 0; unit 2211/2211; kernel 11/11; `npm run
+gate:walkthrough` 6/6; twelve browser files that touch regions, crossings,
+snapping, fillets, trimming, the phone's fit and the PWA 89/89. Also in this
+merge: the word "vetoable", in the register, the logs, the plans and thirteen
+source comments, is now "yours to overrule" — the owner asked for plain English
+in everything written into the project.*
+
 **The owner's rule** (2026-12-04, on the side-of-line test): *a geometry
 question is the kernel's to answer*. The hand-written geometry under the
 drawing's regions — the crossing solvers, the face walk ordered by tangent
@@ -73,7 +81,7 @@ connected piece, ~0.4 ms each, and cross-piece containment by
 classification) — where the hand-written code was faster, and filed with
 the two cuts available.
 
-**Three decisions the kernel could not take, taken here and vetoable**
+**Three decisions the kernel could not take, taken here and yours to overrule**
 (the spec's *As built*): (1) curves lying along each other within one
 connected piece — the later curve's shared stretch is dropped and it is cut
 where it parts, at the class of whichever curve's end lies there, else at a
@@ -3285,7 +3293,7 @@ every deviation is in its *As built*.
   region that gives the loop the meaning they always gave it, journalled as
   that `subtract` or `add`. The menu's *Add as hole to e1* still types them.
 - **Deleting a face a region names: the region loses it** (the decision,
-  vetoable). The step comes out of the chain and the solid is rebuilt
+  yours to overrule). The step comes out of the chain and the solid is rebuilt
   without it — the hole fills, the solid stays, as it did. Deleting the
   region's first face takes the region; `del("rg1")` takes the features on
   it and keeps the sketch.
@@ -3452,7 +3460,7 @@ but not the text itself"*. Three things, each measured:
   (against Safari zooming into a focused field) held the command line at
   16 px below 95 %, which is exactly where the owner was looking; the
   viewport meta's `maximum-scale=1` is what stops that zoom, and the floor
-  is retired (`chrome-logo-scale.md`, As built — vetoable by one check on
+  is retired (`chrome-logo-scale.md`, As built — yours to overrule by one check on
   the device: if a focused field zooms the page, say so).
 - **Dimension and constrain share a button, the *relate* group.** Fourteen
   buttons at a phone's 100 % (the two of them and the curves group's button
@@ -3461,7 +3469,7 @@ but not the text itself"*. Three things, each measured:
   under the last button (measured). Wrapping the column instead moved every
   other pane on the phone, so the two relation tools — both make a relation
   — are one button, and the column is the thirteen that the relations
-  package passed its gate with. Vetoable in the register.
+  package passed its gate with. Yours to overrule in the register.
 
 ## Sketch shapes — a polygon, a slot, and the ellipse
 
@@ -3560,7 +3568,7 @@ phone. So a family shares one button
 ([`docs/plans/toolbar-groups.md`](docs/plans/toolbar-groups.md), with every
 deviation):
 
-- **The table** (`TOOL_GROUPS` in `src/tools/tool.ts`, vetoable): *shapes* —
+- **The table** (`TOOL_GROUPS` in `src/tools/tool.ts`, yours to overrule): *shapes* —
   rectangle, polygon, slot; *curves* — ellipse, spline; *modify* — fillet,
   chamfer, trim, extend, offset, mirror, pattern. Select, the Hand, point,
   line, circle, arc, extrude, revolve and sketch keep a button each. A
@@ -3935,7 +3943,7 @@ built, every deviation in its *As built* and in TODO.md's Done entry.
   same, solved, regenerated and re-saved without moving.
 - **Revises** `coordinate-frames.md`'s "there is no world frame" (there is
   now exactly one, fixed) and `extrude-makes-its-plane.md` (no plane is
-  made). Both vetoable in the register.
+  made). Both yours to overrule in the register.
 - **What a fresh document looks like**: the origin's triad at the middle,
   unlabelled until hovered (its name would print over the first corner
   drawn there), and the empty-canvas words moved 64 px below it so the two
@@ -4108,7 +4116,7 @@ deviations in its *As built* and in TODO.md's Done entry.
   overlapping sets that own nothing and imply nothing, hide and show as
   document state — plus the one thing they lacked, an **open group**. The
   typed objects (regions, chains, solids) are the next design conversation
-  and arrive as more sections of the same pane. Vetoable, in the register.
+  and arrive as more sections of the same pane. Yours to overrule, in the register.
 - **The Organiser pane** (`src/organiser.ts`): *Groups* and *Features*, a row
   each — the open marker (● open, ○ not), the name, the member count, an eye.
   A tap on a row types `select("g1")`; the eye `hide("g1")` / `show("g1")`;

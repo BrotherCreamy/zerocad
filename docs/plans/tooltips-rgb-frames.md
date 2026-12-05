@@ -66,7 +66,7 @@ and at a frame on the ground and over a solid.
 ## Docs
 
 CHANGELOG at the top quoting the owner; the register (tooltips everywhere,
-long-press on touch; frames in RGB) as vetoable; STATUS; README; the spec
+long-press on touch; frames in RGB) as yours to overrule; STATUS; README; the spec
 marked built.
 
 ## As built
@@ -102,7 +102,7 @@ the selection violet, construction's teal and the regions' green `#55c07a`
 (bluer and darker than y). Looked at on the ground, lit, over a solid shaded
 and in the hidden view, and at 3× crops of each.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **More controls than the list**: the options panel's ✓ (Enter) and ✗
   (Esc), the organiser's open markers ● ○, the organiser's rows (a mouse's

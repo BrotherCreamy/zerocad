@@ -90,7 +90,7 @@ No change to the app's behaviour; tests only for the spike's own API.
 
 CHANGELOG entry (the decision and its numbers); CONVERSATION_LOG (the
 candidates and why the losers lost); the register (the kernel choice, as
-vetoable).
+yours to overrule).
 
 ---
 

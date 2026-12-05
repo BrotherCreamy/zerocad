@@ -218,7 +218,7 @@ at a desktop, where today's look is unchanged.
 
 CHANGELOG at the top, quoting the owner; the register (no title bar, the logo
 opens the app menu, the interface size is per device and reach is not
-scaled, panels dock to the very edge) as vetoable; STATUS; README (the phone
+scaled, panels dock to the very edge) as yours to overrule; STATUS; README (the phone
 section's screenshots and words); `help()` for `ui`; the spec marked built.
 
 ## As built
@@ -256,7 +256,7 @@ and the insets the page measured, so the owner can read them off.
 100 % is 1.3 × the desktop — a tool button drawn 26 px, its icon 21, a strip
 21, the logo 26 — each hit over 44. 0.1.0 drew all of them at 44.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **Along a tray, buttons are a whole target apart** (pitch 44 at a phone's
   100 %): a hit box of 44 round each 26 px face needs it. (Since
@@ -280,7 +280,7 @@ Deviations and additions — each a decision, vetoable:
   line at 16 px below 95 %, which is exactly where he was looking. The
   viewport meta's `maximum-scale=1` is what stops Safari's focus zoom (the
   page lock already relies on it); the floor is gone and the fields scale
-  with everything else. **Vetoable by one check on the device**: if a
+  with everything else. **Yours to overrule by one check on the device**: if a
   focused field zooms the page, say so and the floor comes back as a
   per-viewer switch.
 - **Phone menus drop the command hints** beside their items (no room at

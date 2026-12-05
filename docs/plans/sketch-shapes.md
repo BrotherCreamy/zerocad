@@ -97,7 +97,7 @@ LOOK at each picture, the ellipse's wall shading above all.
 CHANGELOG at the top quoting the owner; ARCHITECTURE (a second curve kind:
 what every seam needed, listed, for `spline.md` to follow); the register
 (the composites' relations; the ellipse's representation; what is out of
-scope) as vetoable; STATUS; README; `help()`; the spec marked built.
+scope) as yours to overrule; STATUS; README; `help()`; the spec marked built.
 
 ## As built
 
@@ -183,7 +183,7 @@ same strict read (`STRICT_FAILS` in `stepkernel.test.ts`). Splitting such a
 wall in two, as `kernelbrep.ts` splits a cylinder's (`splitSeams`), is left
 for later (TODO.md).
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **A polygon's corners are shared points**, as the rectangle's are, so no
   `coin` joins them; one appears only where a click's snap infers it.

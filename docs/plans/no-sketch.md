@@ -71,7 +71,7 @@ active on-plane constraint."*
 - Old files that saved `ui({ modules: ["sketch", …] })` or a workbench by
   name still open.
 
-## Vetoable
+## Yours to overrule
 
 - "Plane" for the tool and "Draw on this face" for the menu item (the owner
   invited a better name than "geometry group" too; "group" is kept, as it
@@ -144,7 +144,7 @@ Pictures 525–536 in `docs/images`, by mouse and on an iPhone 13 by finger;
    A count of a group's own degrees of freedom would need a rank with
    everything outside the group pinned — a kernel question per group per
    solve — and the owner said this is *"not a concern of mine now"*.
-   Vetoable; one line in the register.
+   Yours to overrule; one line in the register.
 6. **The drawing's own count stays as it is**, `gaugePlanes` included (item
    4 of the design): nothing changed there.
 7. **Guidance on a phone** (the package's second addition; picture 503): a

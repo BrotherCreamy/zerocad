@@ -668,7 +668,7 @@ export function toolbarTools(): string[] {
  * name is not a fillet. A group's members are in its button's order, the
  * default first. A name listed here that nothing registers yet (polygon, until
  * its package lands) is simply not on the button, and **a group none of whose
- * members is registered shows no button at all**. Vetoable (TODO.md).
+ * members is registered shows no button at all**. Yours to overrule (TODO.md).
  *
  * Select and the Hand are the engine's and never grouped; point, line, circle,
  * arc, extrude, revolve and sketch are in no group and keep a button each. A

@@ -188,7 +188,7 @@ dialog). What it leaves, written into TODO with a proposal: W3, W10, W12–W15.
 
 - CHANGELOG at the top, quoting the owner.
 - STATUS.
-- The TODO register, with the decisions vetoable:
+- The TODO register, with the decisions yours to overrule:
   - the cut's default direction;
   - the handle's snapping;
   - the key;

@@ -126,7 +126,7 @@ Two things, and the one that looked like the cause was not.
 | the owner's box by finger, forty pixels (browser) | the circle moved 0.003, the box tilted, e1 refused mid-drag | the circle slides along the face, the box's corners move < 1e-6, the hole stays |
 | the lever alone: a circle extruded 110, its lid centre seeded 3 aside | — | square again in ≤ 15 iterations |
 
-### Decisions, each vetoable (also in TODO.md's register)
+### Decisions, each yours to overrule (also in TODO.md's register)
 
 - The curve rows' length is the **chord's**, the normal rows' the
   **radius's** — the natural lengths, and the register's own suggestion.

@@ -108,7 +108,7 @@ where). LOOK at a fresh document, a circle on the ground, one on a face.
 
 CHANGELOG at the top quoting the owner; the register (curves carry their own
 normal; the origin is always present; nothing makes a frame unless asked;
-sketch on face sets the work plane) as vetoable — note it revises
+sketch on face sets the work plane) as yours to overrule — note it revises
 `coordinate-frames.md`'s "there is no world frame" and
 `extrude-makes-its-plane.md`; STATUS; ARCHITECTURE (the curve-plane
 question's new answer); README; `help()`; the spec marked built.

@@ -356,7 +356,7 @@ const PROBE_ALONG = [0.02, 0.25, 0.5, 0.75, 0.98];
 
 /**
  * Which way a cut of a profile goes **into the material** — the Cut tool's
- * default direction (docs/plans/solid-tools-intuitive.md, vetoable): `+1`
+ * default direction (docs/plans/solid-tools-intuitive.md, yours to overrule): `+1`
  * along the plane's normal `n`, `-1` against it, whichever has more of every
  * body's material along it, `reach` deep (interior points of the profile, a
  * grid as `probes` lays one, each walked along both ways). A profile on a

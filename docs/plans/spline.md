@@ -58,7 +58,7 @@ picture — the wall shading and the curve's smoothness at 3× above all.
 
 CHANGELOG at the top quoting the owner; ARCHITECTURE (the entity owns
 relations: what that means for delete and for the journal); the register
-(interpolating, cubic, open/closed; handles if built) as vetoable; STATUS;
+(interpolating, cubic, open/closed; handles if built) as yours to overrule; STATUS;
 README; `help()`; the spec marked built with the deviations.
 
 
@@ -141,7 +141,7 @@ end; which end is the one they share (through `coin`s too), or named:
 `tan(a, b, "end")`.
 
 **What each sketch edit and the surface sweep does with a spline** — each
-a decision, vetoable; every refusal's message is tested
+a decision, yours to overrule; every refusal's message is tested
 (`test/splineedit.test.ts`):
 
 | edit | with a spline | how |
@@ -201,7 +201,7 @@ fail strictly too, exported from the branch before this one, byte for byte
 the same files. Both are `STRICT_FAILS` in the test, with the reason, and in
 TODO.md. The healed read, every application's, takes all six.
 
-Deviations and additions — each a decision, vetoable:
+Deviations and additions — each a decision, yours to overrule:
 
 - **No normal.** The plan gave the spline a circle's three normal
   variables. Its control points are affine combinations of its points, so a

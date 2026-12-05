@@ -58,7 +58,7 @@ took). The kernel's time for a shelled plate in the PR.
 
 Built on `claude/shell`, from `claude/resume-tasks-o7q02e` at `7807490`.
 Where it differs from the design above it is marked ⚠; each ⚠ is also in
-TODO.md's register, as vetoable.
+TODO.md's register, as yours to overrule.
 
 ### The operation
 
