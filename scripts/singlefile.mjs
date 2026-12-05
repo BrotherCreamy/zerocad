@@ -31,15 +31,15 @@ import { pathToFileURL } from "node:url";
  * there is a build of it (src/solids/smlib-gen/, npm run build:solids): its
  * Worker bundled into one script (scripts/solids/worker-entry.ts), and its
  * .wasm. `solids: "inline"` (build:single's) puts both in the page — the
- * Worker as text, the module as base64 — since a lone file has nothing to
- * fetch; `solids: "files"` (the PWA's) has the page point at `solids/`
+ * Worker and the page's own copy of the module as text, the .wasm as base64 —
+ * since a lone file has nothing to fetch; `solids: "files"` (the PWA's) has the page point at `solids/`
  * beside it, which the caller writes from `solidFiles` — so the page stays
  * the size it was and the kernel is fetched only when a body first needs it.
  * Without a build the app still runs, and says that cuts are not shown.
  *
  * @param {{ stamp?: string, solids?: "inline" | "files" }} [options] stamp replaces the commit-and-date one
  * @returns {Promise<{ title: string, metas: string, style: string, body: string, stamp: string, html: string, kernelBytes: number,
- *   solidFiles: { "worker.js": string, "smlib.wasm": Buffer, "LICENSE": string } | null }>}
+ *   solidFiles: { "worker.js": string, "module.js": string, "smlib.wasm": Buffer, "LICENSE": string } | null }>}
  */
 export async function singleFile(options = {}) {
   const wasmPath = new URL("../src/kernel/wasm-gen/neocad_kernel_bg.wasm", import.meta.url);
@@ -93,8 +93,8 @@ export async function singleFile(options = {}) {
   if (solidFiles) {
     const inline = (options.solids ?? "inline") === "inline";
     const config = inline
-      ? { worker: { text: solidFiles["worker.js"] }, wasm: { base64: solidFiles["smlib.wasm"].toString("base64") }, license: { text: solidFiles.LICENSE } }
-      : { worker: { url: "./solids/worker.js" }, wasm: { url: "./solids/smlib.wasm" }, license: { url: "./solids/LICENSE" } };
+      ? { worker: { text: solidFiles["worker.js"] }, module: { text: solidFiles["module.js"] }, wasm: { base64: solidFiles["smlib.wasm"].toString("base64") }, license: { text: solidFiles.LICENSE } }
+      : { worker: { url: "./solids/worker.js" }, module: { url: "./solids/module.js" }, wasm: { url: "./solids/smlib.wasm" }, license: { url: "./solids/LICENSE" } };
     solidsScript = `\n<script>window.__ZEROCAD_SOLIDS=${JSON.stringify(config).replace(/<\/script/gi, "<\\/script")};</script>`;
   }
 
@@ -112,7 +112,9 @@ ${fullBody}
 
 /**
  * The solid kernel's files for a build — the Worker bundled to one ES module,
- * the .wasm, its Apache-2.0 LICENSE — or null when no build of it exists.
+ * the module itself bundled for the page's own instance (the plane's
+ * questions, docs/plans/kernel-answers-the-plane.md), the .wasm, its
+ * Apache-2.0 LICENSE — or null when no build of it exists.
  */
 async function solidsBuild() {
   const dir = new URL("../src/solids/smlib-gen/", import.meta.url);
@@ -135,7 +137,17 @@ async function solidsBuild() {
     // Emscripten's loader reaches for Node's `module` only when it is in Node.
     external: ["module"],
   });
-  return { "worker.js": worker.outputFiles[0].text, "smlib.wasm": wasm, LICENSE: license };
+  const module = await build({
+    entryPoints: [new URL("./solids/module-entry.ts", import.meta.url).pathname],
+    bundle: true,
+    format: "esm",
+    target: "es2022",
+    minify: true,
+    write: false,
+    logLevel: "warning",
+    external: ["module"],
+  });
+  return { "worker.js": worker.outputFiles[0].text, "module.js": module.outputFiles[0].text, "smlib.wasm": wasm, LICENSE: license };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -27,9 +27,10 @@
 //   applied to it as the boolean it is. Computed over the cells `findLoops`
 //   gives — the pieces the drawing is cut into, crossings and all — each
 //   asked of each loop (`cellInside`) and of each cutting curve (`onSide`),
-//   read off the walk where a cell runs along the loop, else by the
-//   majority of its boundary points off the curve, so no sample point on an
-//   edge ever decides. A named loop is found again as the loop its entities
+//   read off the walk where a cell runs along the loop, else by the kernel's
+//   classification of a point strictly inside the cell (its own, by
+//   `interiorPoint`): no sampling, no majority (docs/plans/
+//   kernel-answers-the-plane.md). A named loop is found again as the loop its entities
 //   form on their own (`namedLoop`), so a line later drawn across the plate
 //   does not take the plate's region away.
 //
@@ -54,7 +55,7 @@
 // moves anything.
 
 import { isClosedEntity, memberName, type FeatureEntry, type Model, type Portion, type ProfileMember, type RegionEntry, type RegionSide, type RegionStep } from "./model.ts";
-import { closedLoops, findLoops, insideLoop, isVirtual, loopKey, onLoop, parallel, type Loop, type LoopMember } from "./loops.ts";
+import { closedLoops, findLoops, insideLoop, interiorPoint, isVirtual, loopKey, makeLoop, parallel, withinLoop, type Loop, type LoopMember } from "./loops.ts";
 import { arcPoint } from "./arcgeom.ts";
 import { curveFrame, curvePath, planeAxes } from "./curveplane.ts";
 import { domain, pointAt } from "./bspline.ts";
@@ -199,11 +200,11 @@ export function signatureLabel(names: readonly string[]): string {
   return names.length <= 2 ? names.join(",") : `${names[0]}–${names[names.length - 1]}`;
 }
 
-/** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance. */
-export function coplanarLoops(a: Pick<Loop, "plane"> & { area?: number }, b: Pick<Loop, "plane"> & { area?: number }): boolean {
+/** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance, a millionth of their extent. */
+export function coplanarLoops(a: Pick<Loop, "plane"> & { extent?: number }, b: Pick<Loop, "plane"> & { extent?: number }): boolean {
   if (!parallel(a.plane.normal, b.plane.normal)) return false;
   const off = Math.abs(dot3(sub3(a.plane.origin, b.plane.origin), b.plane.normal));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(a.area ?? 0)), Math.sqrt(Math.abs(b.area ?? 0)));
+  return off <= 1e-6 * Math.max(1, a.extent ?? 0, b.extent ?? 0);
 }
 
 /**
@@ -297,10 +298,12 @@ function along(model: Model, m: LoopMember, c: LoopMember): boolean {
  * read off the two walks: both are counter-clockwise about their plane's
  * normal with their inside on the left, so the cell is inside exactly when it
  * walks the shared piece the way the loop does (the other way, when the two
- * planes' normals point opposite ways). Where it does not, the midpoint of
- * the cell's first member is strictly inside or strictly outside the loop,
- * since a cell's edge meets another entity only at a vertex, and `insideLoop`
- * says which. No sample ever lies on the loop, so no tolerance decides.
+ * planes' normals point opposite ways). Where it does not, the cell is
+ * inside when it lies wholly within the loop by the kernel's classification
+ * (`withinLoop`): a point strictly inside the cell — the kernel's own — is
+ * inside, and so, or on the loop, is every vertex of the cell. No sample,
+ * no majority; a loop lying partly over the cell along a shared edge (a
+ * twin landing along a plate's edge) does not hold it.
  */
 export function cellInside(model: Model, cell: Loop, loop: Loop): boolean {
   const same = dot3(cell.plane.normal, loop.plane.normal) > 0;
@@ -308,22 +311,7 @@ export function cellInside(model: Model, cell: Loop, loop: Loop): boolean {
     const c = loop.members.find((x) => along(model, m, x));
     if (c) return (m.reversed === c.reversed) === same;
   }
-  // No shared entity: the points of the cell's boundary decide — those not on
-  // the loop's own outline, where a square drawn along a plate's edge has its
-  // whole side (`onLoop`). Two loops of one drawing that share no entity and
-  // no crossing are one inside the other or apart, and every point agrees;
-  // the majority is for the degenerate case of a loop that touches another
-  // tangentially and pokes out past it, which the drawing cuts nowhere.
-  let ins = 0, outs = 0;
-  let first: number[] | null = null;
-  for (const p of samplesOf(model, cell)) {
-    first ??= p;
-    if (onLoop(model, loop, p)) continue;
-    if (insideLoop(model, loop, p)) ins++;
-    else outs++;
-  }
-  if (ins + outs === 0) return insideLoop(model, loop, first!);
-  return ins > outs;
+  return withinLoop(model, cell, loop);
 }
 
 /**
@@ -353,9 +341,10 @@ export interface Signature {
 /**
  * **Which side of an open curve a cell lies**, seen down `normal`: a line's
  * `left` or `right` of its own direction, an arc's `in` or `out` of its whole
- * circle — by the majority of the cell's boundary points off the curve's
- * own carrier, as `cellInside` judges a loop. Null for a curve with no side
- * (a spline, an ellipse), or one that is gone.
+ * circle — read at the one point the kernel gives strictly inside the cell
+ * (`interiorPoint`), as `cellInside` judges a loop: a cell's interior is
+ * crossed by no curve, so one point says it for all. Null for a curve with no
+ * side (a spline, an ellipse), or one that is gone.
  */
 export function sideOf(model: Model, cell: Loop, name: string, normal: readonly number[]): RegionSide | null {
   const e = model.entities.get(name);
@@ -378,17 +367,10 @@ export function sideOf(model: Model, cell: Loop, name: string, normal: readonly 
   } else {
     return null;
   }
-  const tol = 1e-6 * Math.max(1, Math.sqrt(Math.abs(cell.area)));
-  let pos = 0, neg = 0;
-  for (const p of samplesOf(model, cell)) {
-    const v = test(p);
-    if (Math.abs(v) <= tol) continue;
-    if (v > 0) pos++;
-    else neg++;
-  }
-  if (pos === neg) return null;
-  if (e.kind === "line") return pos > neg ? "left" : "right";
-  return pos > neg ? "in" : "out";
+  const v = test(interiorPoint(model, cell));
+  if (v === 0) return null;
+  if (e.kind === "line") return v > 0 ? "left" : "right";
+  return v > 0 ? "in" : "out";
 }
 
 /** Whether a cell lies on `side` of the open curve `name` — or the curve is gone, which constrains nothing. */
@@ -481,17 +463,6 @@ export function faceSignature(model: Model, closed: readonly Loop[], cell: Loop,
     if (s !== null) sides.push([n, s]);
   }
   return { inside: innermost.map(sortedNames), outside: outside.map(sortedNames), ...(sides.length ? { sides } : {}) };
-}
-
-/** A few points along each member of a loop — what a sampling question about it is asked of. */
-function samplesOf(model: Model, loop: Loop): number[][] {
-  const out: number[][] = [];
-  for (const m of loop.members) {
-    for (const f of [0.5, 0.25, 0.75, 0.1, 0.9]) {
-      out.push(pointAlong(model, m.name, m.span ? m.span[0] + f * (m.span[1] - m.span[0]) : f));
-    }
-  }
-  return out;
 }
 
 /**
@@ -910,10 +881,10 @@ export function regionBoundary(model: Model, name: string, v: RegionValue): { al
  * cut at every vertex any of them has, each walked the way its cell's inside
  * is on its left (a hole's loop backwards) — and a piece walked both ways is
  * an edge between two cells of the region, inside it, and cancels. What is
- * left is walked vertex to vertex into closed loops; counter-clockwise ones
- * are outlines, clockwise ones holes. Each is a `Loop` like findLoops's, its
- * members as long as the walk lets them be, so a profile is made of it as of
- * any other.
+ * left is walked vertex to vertex into closed loops; one that lies inside
+ * another (a point inside it is inside the other, by the kernel) is a hole,
+ * the rest are outlines. Each is a `Loop` like findLoops's, its members as
+ * long as the walk lets them be, so a profile is made of it as of any other.
  */
 function mergedBoundary(model: Model, all: Loop[], B: number[], cells: ReadonlySet<number>): { loop: Loop; outer: boolean }[] {
   const plane = all[B[0]].plane;
@@ -996,7 +967,7 @@ function mergedBoundary(model: Model, all: Loop[], B: number[], cells: ReadonlyS
     else prev.t0 -= w.t1 - w.t0;
     prev.to = w.to;
   };
-  return cycles.map((cycle) => {
+  const loops = cycles.map((cycle) => {
     const runs: Walk[] = [];
     for (const w of cycle) {
       const prev = runs.at(-1);
@@ -1016,25 +987,12 @@ function mergedBoundary(model: Model, all: Loop[], B: number[], cells: ReadonlyS
       if (whole && closed(w.name)) return { name: w.name, reversed: w.dir < 0, from: null, to: null, span: null };
       return { name: w.name, reversed: w.dir < 0, from: w.from, to: w.to, span: whole ? null : [t0, t1] };
     });
-    // Signed area about the plane's normal, from points along the walk.
-    const pts: number[][] = [];
-    for (const m of members) {
-      const [a, b] = m.span ?? [0, 1];
-      const k = 24;
-      for (let j = 0; j < k; j++) {
-        const t = m.reversed ? b - ((b - a) * j) / k : a + ((b - a) * j) / k;
-        const d = sub3(lift3(pointAlong(model, m.name, t)), plane.origin);
-        pts.push([dot3(d, plane.u), dot3(d, plane.v)]);
-      }
-    }
-    let area = 0;
-    for (let j = 0; j < pts.length; j++) {
-      const [x0, y0] = pts[j], [x1, y1] = pts[(j + 1) % pts.length];
-      area += x0 * y1 - x1 * y0;
-    }
-    area /= 2;
-    return { loop: { members, plane, area, parent: null, children: [] }, outer: area > 0 };
+    return makeLoop(model, members, plane);
   });
+  // A hole lies inside an outline: a point inside the one is inside the other.
+  return loops.map((loop) => ({
+    loop, outer: !loops.some((other) => other !== loop && withinLoop(model, loop, other)),
+  }));
 }
 
 // ---- loops as a profile's members ----------------------------------------------------------

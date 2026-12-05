@@ -10,6 +10,83 @@ For the itemized technical state see `STATUS.md`, for what's next see
 `CHANGELOG.md`, and for the project pitch see `README.md`.
 
 
+## 2026-12-05 — the kernel answers the plane: what SMLib could not do, and the route it had
+
+The owner's rule, given on the side-of-line test the cut package added: *a
+geometry question is the kernel's to answer*. The package
+(docs/plans/kernel-answers-the-plane.md) was to replace the hand-written
+geometry under loops.ts, regions.ts and intersect.ts with SMLib's answers,
+measured first, and stop if the kernel could not express something.
+
+**The spec's call could not do it.** `SmApiCreatePlanarFaces` makes faces
+of closed chains whose every curve end meets exactly one other: a plate
+with a line across it is refused at the three-way corners, a crossing
+outright. The second route tried, `SmApiTrimProjectParallel`, imprints a
+curve on a face only where it runs right across (SMLib's own comment: a
+curve ending inside a face "is bad news"), so a T whose line stops at a
+held point inside the plate is beyond it. The route taken is the kernel's
+own topological editing layer — `MakeVertexLoop` and `MakeEdgeInFace` on a
+square face, which splits the face when both ends of a new edge lie on one
+loop and keeps every hole — the Euler operators every B-rep kernel has, and
+what SMLib builds its own booleans with. That *is* the arrangement, with no
+angular ordering or winding of ours.
+
+**What was learned building it, in order.** The protected point-class
+members have accessors. `FindVertexSector` unvalidated takes a face's single
+sector on trust and gives a piece the wrong face where a vertex has two
+faces (a third of 600 random edge orders failed; validated, none). A piece
+whose first vertex is new and lies in a face nothing else has reached is
+placed by classifying its point; a piece tangent at its vertex (a fillet's
+arc meeting the line it rounds off) has a sector of no angle, and its middle
+is classified instead. The arc builder refuses angles beyond a full turn and
+a full turn itself, so a closed curve is handed over as two halves and its
+start angle normalised. The split-off faces keep the sheet's whole UV
+domain, and the kernel's interior-point search scans that domain and misses
+a small face: the domain is drawn in to the face's own trims first. The
+API's intersector fixes its tolerance at 1e-3, so `GlobalCurveIntersect` is
+called directly; it reports a closed curve's seam from both ends, and a
+loose tangent test swallowed a crossing at 1e-4 rad, so the solve is tight,
+exact duplicates merged, a cluster at the meeting tolerance read as a touch,
+and only a lone root tested for tangency at 1e-6. A self-crossing closed
+chain (a bow-tie, which `closedLoops` does not cut) is refused by
+`CreatePlanarFaces`, so its inside is its own arrangement's faces, kept as
+one brep (`sm_plane_keep`) — found by the one unit test that failed after
+the last refactor, a refusal test in extrude.test.ts that happened to need
+the bow-tie's signature.
+
+**Overlaps were the hardest decision.** The kernel reports two collinear
+curves lying along each other and refuses two edges in one place. The first
+rule (drop the later curve's shared stretch, cut both where it parts) made a
+stepped block's loop run to a vertex nothing holds, which operations.ts
+refuses ("p30 is not on l1"), and gave an old fixture a hole it never had
+where a revolved square's twin landed along a plate's edge. The rule kept:
+cut only within one connected piece of the drawing (where the kernel is
+handed both curves at once), and leave curves in separate pieces overlapping
+as the old code did. The first part still leaves a loop operations.ts will
+not build on; filed for the owner.
+
+**Containment needed two tests, not one.** A point inside a cell inside the
+closed loop is not enough: a loop lying partly over another along a shared
+edge — the one way two pieces that cross nowhere overlap — has a point
+inside and is not inside. Every vertex inside-or-on as well settles it. The
+old code's majority-of-samples side test saw this by accident.
+
+**In the page, not the Worker, by measurement.** The walkthrough's drawing
+costs 2–4 ms per `findLoops` against 0.8 hand-written; a hundred separate
+rectangles 7–10 against 2.3; a plate with 96 holes 69 against 1.4 (a plane
+per connected piece). A Worker would have made every caller asynchronous —
+the click, the frame, every unit test — for a saving that matters only on
+drawings of a hundred separate loops, where two optimisations are available
+first (TODO). The old hand-written code was kept in the tree as
+`loops_old.ts`/`regions_old.ts` for the side-by-side timings and deleted
+before the commit.
+
+**Rejected:** `CreatePlanarFaces` as the arrangement (cannot take Ts or
+crossings); `ProjectAndTrim` (cannot take a curve ending inside a face);
+reading each face's area and normal on read-back (0.7 ms a face against
+0.02 for topology alone — areas are lazy, read on first use); `1e-13` area
+accuracy (fails or NaN; 1e-12 gives 1e-11 on a circle); the Worker.
+
 ## 2026-12-01 — a cut keeps no points of its own: the rule the owner's two screenshots took out
 
 docs/plans/cut-keeps-no-points.md built on `claude/cut-keeps-no-points`

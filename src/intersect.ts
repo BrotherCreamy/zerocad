@@ -1,4 +1,5 @@
-// Where two curves cross — closed form, no iteration, no CAS.
+// Where two curves cross on screen — the kernel's answer, and the one
+// definition of "on the arc".
 //
 // This file is pure screen-space geometry over plain numbers. It has never
 // heard of a Model, which is what lets `picking.ts` and `snapping.ts` both
@@ -11,21 +12,26 @@
 // screen angles. The view is an orthographic projection, so a segment stays a
 // segment under it, and a circle or arc seen face-on stays a circle or a
 // circular arc; seen obliquely its plane makes it (part of) an ellipse, which
-// reaches this file as a polyline. Doing the algebra in world space instead would have meant a second
-// definition of "on the arc" in the opposite angular convention, which is the
-// one thing the sweep test must not have. (Which world point a screen crossing
-// *is* is no longer one inverse away in 3D — see `projection.ts`, which lifts
-// a crossing back onto each curve and keeps it only where the two agree.)
+// reaches this file as a polyline. (Which world point a screen crossing *is*
+// is no longer one inverse away in 3D — see `projection.ts`, which lifts a
+// crossing back onto each curve and keeps it only where the two agree.)
 //
-// The three closed forms are segment–segment, segment–circle and
-// circle–circle; an arc is a circle that then filters its results by sweep,
-// and an arc seen obliquely is a polyline of segments.
+// **The crossings are the solid kernel's** (docs/plans/kernel-answers-the-
+// plane.md): the two curves are handed to its curve intersector in screen
+// coordinates (src/solids/plane.ts), the same question the drawing's regions
+// ask of it in a plane. There is no closed form here any more — segment,
+// circle and polyline go in as the kernel's own curves and the crossings
+// come back — and an arc is a circle that then filters its results by sweep.
 //
 // **Degenerate cases return nothing.** Parallel lines, coincident lines,
 // tangent circles, a circle inside another: all of them produce either no
-// crossing or a doubled one, and a doubled root is a *tangency* — which is
+// crossing or a touch — which the kernel reports as the one meeting it is,
+// with the two tangents agreeing there — and a touch is a *tangency*, which is
 // already its own relation. Manufacturing a phantom crossing out of one would
 // put a snap where the drawing says two curves touch rather than cross.
+
+import type { Member } from "./solids/kernel.ts";
+import { planeKernel } from "./solids/plane.ts";
 
 export type Pt = [number, number];
 
@@ -53,17 +59,6 @@ export type Curve =
  * is far above that noise and far below anything a hand could aim between.
  */
 export const TANGENT_EPS = 0.05;
-
-/**
- * Relative sine threshold for calling two lines parallel. Scale-free: it is
- * compared against the product of the two lengths, so it means "the angle
- * between them is below ~1e-9 radians" at any zoom.
- */
-const PARALLEL_EPS = 1e-9;
-
-function wedge(ax: number, ay: number, bx: number, by: number): number {
-  return ax * by - ay * bx;
-}
 
 /** Angle from a circle's centre to a point, in screen space (y-down). */
 export function screenAngle(cx: number, cy: number, sx: number, sy: number): number {
@@ -109,36 +104,33 @@ export function arcSlack(r: number, pixels: number): number {
  * Order of the arguments does not matter; the result is unordered.
  */
 export function intersect(p: Curve, q: Curve): Pt[] {
-  // A polyline is its segments, each asked the ordinary question. A crossing
-  // that lands exactly on a joint is found by both segments meeting there, and
-  // is one crossing, not two.
-  if (p.kind === "polyline") return distinct(piecesOf(p).flatMap((s) => intersect(s, q)));
-  if (q.kind === "polyline") return distinct(piecesOf(q).flatMap((s) => intersect(p, s)));
-  if (p.kind === "segment") {
-    if (q.kind === "segment") return segmentSegment(p.a, p.b, q.a, q.b);
-    return onArcs(segmentCircle(p.a, p.b, q.c, q.r), q);
+  const [a, b] = [memberOf(p), memberOf(q)];
+  if (!a || !b) return [];
+  const K = planeKernel();
+  let loaded;
+  try {
+    loaded = K.load([a, b]);
+  } catch {
+    // A curve the kernel will not take — a segment of no length, a circle of no radius — crosses nothing.
+    return [];
   }
-  if (q.kind === "segment") return onArcs(segmentCircle(q.a, q.b, p.c, p.r), p);
-  return onArcs(onArcs(circleCircle(p.c, p.r, q.c, q.r), p), q);
+  // Two curves lying along each other cross everywhere, which is not a place;
+  // two roots within `TANGENT_EPS` are a touch, and so is one root with the
+  // tangents agreeing (`Loaded.crossings`).
+  return onArcs(onArcs(loaded.crossings(0, 1, TANGENT_EPS).points, p), q);
 }
 
-/** A polyline's pieces as segments, skipping any of zero length. */
-export function piecesOf(curve: Extract<Curve, { kind: "polyline" }>): Extract<Curve, { kind: "segment" }>[] {
-  const out: Extract<Curve, { kind: "segment" }>[] = [];
-  for (let i = 1; i < curve.pts.length; i++) {
-    const a = curve.pts[i - 1], b = curve.pts[i];
-    if (a[0] !== b[0] || a[1] !== b[1]) out.push({ kind: "segment", a, b });
-  }
-  return out;
-}
-
-/** The points with near-duplicates (a millionth of a pixel) dropped. */
-function distinct(points: Pt[]): Pt[] {
-  const out: Pt[] = [];
-  for (const p of points) {
-    if (!out.some((q) => Math.abs(q[0] - p[0]) < 1e-6 && Math.abs(q[1] - p[1]) < 1e-6)) out.push(p);
-  }
-  return out;
+/** A screen curve as the kernel's: a polyline as the degree-one B-spline through its points. */
+function memberOf(c: Curve): Member | null {
+  if (c.kind === "segment") return { kind: "line", from: c.a, to: c.b };
+  if (c.kind === "circle" || c.kind === "arc") return c.r > 0 ? { kind: "circle", centre: c.c, radius: c.r } : null;
+  const pts = c.pts.filter((p, i) => i === 0 || p[0] !== c.pts[i - 1][0] || p[1] !== c.pts[i - 1][1]);
+  if (pts.length < 2) return null;
+  return {
+    kind: "nurbs", degree: 1,
+    knots: pts.map((_, i) => i), mults: pts.map((_, i) => (i === 0 || i === pts.length - 1 ? 2 : 1)),
+    points: pts.map((p): [number, number, number] => [p[0], p[1], 1]),
+  };
 }
 
 /** Drops the candidates that fall outside `curve`'s sweep, if it is an arc. */
@@ -146,83 +138,4 @@ function onArcs(candidates: Pt[], curve: Curve): Pt[] {
   if (curve.kind !== "arc") return candidates;
   return candidates.filter(([x, y]) =>
     withinSweep(curve.a0, curve.a1, screenAngle(curve.c[0], curve.c[1], x, y), curve.slack));
-}
-
-/**
- * Where two *segments* cross — within both extents, so the infinite extension
- * of a short edge never produces a crossing halfway across the drawing.
- *
- * Parallel and coincident lines return nothing. Coincident lines technically
- * cross everywhere, which is not a place.
- */
-export function segmentSegment(a: Pt, b: Pt, c: Pt, d: Pt): Pt[] {
-  const [ux, uy] = [b[0] - a[0], b[1] - a[1]];
-  const [vx, vy] = [d[0] - c[0], d[1] - c[1]];
-  const denom = wedge(ux, uy, vx, vy);
-  const scale = Math.hypot(ux, uy) * Math.hypot(vx, vy);
-  if (scale === 0 || Math.abs(denom) <= PARALLEL_EPS * scale) return [];
-
-  const [wx, wy] = [c[0] - a[0], c[1] - a[1]];
-  const t = wedge(wx, wy, vx, vy) / denom;
-  const u = wedge(wx, wy, ux, uy) / denom;
-  if (t < 0 || t > 1 || u < 0 || u > 1) return [];
-  return [[a[0] + t * ux, a[1] + t * uy]];
-}
-
-/**
- * Where a segment crosses a circle: zero, one or two points, dropping the ones
- * beyond the segment's ends. A tangent line touches rather than crosses and
- * returns nothing.
- */
-export function segmentCircle(a: Pt, b: Pt, c: Pt, r: number): Pt[] {
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const [fx, fy] = [a[0] - c[0], a[1] - c[1]];
-  const A = dx * dx + dy * dy;
-  if (A === 0 || !(r > 0)) return [];
-  const B = 2 * (fx * dx + fy * dy);
-  const C = fx * fx + fy * fy - r * r;
-  const disc = B * B - 4 * A * C;
-  if (disc <= 0) return [];
-
-  const root = Math.sqrt(disc);
-  // The roots are `root / A` apart in the parameter, which is `root / |d|`
-  // apart in pixels. Below the tangent threshold they are the same point.
-  if (root / Math.sqrt(A) < TANGENT_EPS) return [];
-
-  const out: Pt[] = [];
-  for (const t of [(-B - root) / (2 * A), (-B + root) / (2 * A)]) {
-    if (t < 0 || t > 1) continue;
-    out.push([a[0] + t * dx, a[1] + t * dy]);
-  }
-  return out;
-}
-
-/**
- * Where two circles cross. Nothing when they are separate, when one is inside
- * the other, when they are tangent (internally or externally), or when they
- * are the same circle.
- */
-export function circleCircle(c1: Pt, r1: number, c2: Pt, r2: number): Pt[] {
-  if (!(r1 > 0) || !(r2 > 0)) return [];
-  const [dx, dy] = [c2[0] - c1[0], c2[1] - c1[1]];
-  const d = Math.hypot(dx, dy);
-  // Concentric: either the same circle (crossing everywhere, which is not a
-  // place) or no crossing at all. Both are nothing.
-  if (d < TANGENT_EPS) return [];
-  if (d > r1 + r2 || d < Math.abs(r1 - r2)) return [];
-
-  // Distance from c1 to the crossing chord's midpoint, along the centre line.
-  const h = (d * d + r1 * r1 - r2 * r2) / (2 * d);
-  const kSquared = r1 * r1 - h * h;
-  if (kSquared <= 0) return [];
-  const k = Math.sqrt(kSquared);
-  // The two crossings sit 2k apart; below the threshold that is one tangency.
-  if (2 * k < TANGENT_EPS) return [];
-
-  const [ux, uy] = [dx / d, dy / d];
-  const base: Pt = [c1[0] + h * ux, c1[1] + h * uy];
-  return [
-    [base[0] - k * uy, base[1] + k * ux],
-    [base[0] + k * uy, base[1] - k * ux],
-  ];
 }

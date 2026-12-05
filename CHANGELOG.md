@@ -6,6 +6,102 @@ way it is; `CONVERSATION_LOG.md` is the longer narrative behind the
 decisions.
 
 ---
+## 2026-12-05 — the kernel answers the plane: loops, regions and screen crossings are SMLib's
+
+*Gate on the branch (`claude/kernel-answers-the-plane`, from
+`origin/claude/resume-tasks-o7q02e` at `b700d70`): typecheck 0; unit
+2211/2211 with the solid kernel built (the oracle's fifteen cases among them,
+every volume unchanged); kernel 11/11; `npm run gate:walkthrough` 6/6; the
+full `npm run test:e2e` 870/872 (the two picture tests skipped, as always),
+in a real browser, 34 min. A first full run was 868/872: the two see-through
+phone-fit tests, failed by an extra start-up log line that made a third line
+in the log's tail on the smallest phones; the line is gone, and the full
+suite rerun on the final code. No pictures: nothing visible changed.*
+
+**The owner's rule** (2026-12-04, on the side-of-line test): *a geometry
+question is the kernel's to answer*. The hand-written geometry under the
+drawing's regions — the crossing solvers, the face walk ordered by tangent
+and curvature, the winding-number inside test, the shoelace and arc-segment
+areas, the sampled sides — is gone; SMLib answers each
+(docs/plans/kernel-answers-the-plane.md, status *built*, with the *As built*
+account). What stays ours is the bookkeeping: which entity is which curve
+and which way it runs, the vertices the relations make, the names (`l1×l5`,
+`#2`, the prime), the connected pieces and bridges, the listing order, the
+planes a 3D drawing's curves lie in.
+
+**How.** `SmApiCreatePlanarFaces`, the call the spec named, takes only
+closed head-to-tail chains that do not cross — a plate with a line across
+it is refused at the three-way corners — so the arrangement is built with
+the kernel's topological editing: one square face per connected piece of
+the drawing (`SmBrep::CreateFaceFromSurface` on a canonical plane), each
+piece of a curve added as an edge (`MakeVertexLoop`, `MakeEdgeInFace`, the
+sector it leaves a vertex by found and *validated* by `FindVertexSector`),
+and the faces read back with their loops and holes (`sm_plane_faces`). Where
+two curves meet is `GlobalCurveIntersect` with our tolerance (the API's own
+is fixed at 1e-3); a point inside a loop is `SmFace::Point3DClassify`; an
+area is `SmApiFaceComputeArea` at 1e-12; a point inside a face is
+`SmApiFaceInternalPoint`. `src/solids/plane.ts` is the numbers-only adapter
+(`PlaneKernel`, `Loaded`), `scripts/solids/glue.cpp` the C++ under it.
+`src/intersect.ts`, the screen's crossings for snapping and picking, asks the
+same intersector. The module is loaded in the page at start-up and preloaded
+by `npm test` (`--import ./test/solids/preload.ts`); the PWA and the single
+file ship it (`solids/module.js`).
+
+**Measured (ms per call, Node, the drawing nudged between calls so every
+cache is stale; the hand-written code in the same process).**
+
+| Drawing | cells (`findLoops`) old → new | closed loops old → new | cells + closed + every cell's signature old → new |
+|---|---|---|---|
+| the walkthrough's (plate, circle across its edge, line across it; 6 curves) | 0.7–0.9 → 2.0–4.5 | 0.23–0.36 → 1.35–2.9 | 1.2–1.3 → 6.2–6.9 |
+| 25 rectangles (100 curves) | 2.3–2.65 → 7.1–10.3 | — | 40 → 26.6–30 |
+| 100 rectangles (400 curves) | 4.7–5.3 → 21–28 | — | 636–668 → 132–144 |
+| a plate with 96 holes (100 curves) | 1.2–1.4 → 69 | 0.9 → 69 | 145 → 249 |
+
+Every loop's area on first read, the plate with 96 holes: 888 ms (96 curved
+faces at 1e-12; a polygon's is exact in 60 µs). The module: 4.4 MB of wasm,
+34 MB of linear memory reserved for the second instance; kernel heap in use
+after the hundred-loop drawing 1–7 MB, freed when the drawing changes.
+Per piece added: 13–25 µs. Reading faces back as topology only: 0.02 ms per
+face (0.7 ms with an area and a normal each — not done).
+
+**Decided by measurement: in the page, synchronously**, not in the Worker.
+The answer must be current for the click and for the frame, every unit test
+asks synchronously, and a Worker's stale-answer route would change every
+caller's contract; the cost is a few milliseconds at the walkthrough's
+scale, tens on a drawing of a hundred *separate* loops (a plane per
+connected piece, ~0.4 ms each, and cross-piece containment by
+classification) — where the hand-written code was faster, and filed with
+the two cuts available.
+
+**Three decisions the kernel could not take, taken here and vetoable**
+(the spec's *As built*): (1) curves lying along each other within one
+connected piece — the later curve's shared stretch is dropped and it is cut
+where it parts, at the class of whichever curve's end lies there, else at a
+vertex of its own; in separate pieces nothing is cut and the loops overlap
+as before; (2) a cell is inside a closed loop when a point inside it is and
+every vertex of it is inside or on (one point cannot tell a loop inside
+another from one lying partly over it along a shared edge); (3) a piece
+tangent at its vertex (a fillet's arc meeting its line) has no sector to
+test, so its middle is classified. A self-crossing closed loop (a bow-tie)
+is one loop whose inside is its lobes' faces, area their sum.
+
+**Tests changed, one line each.** `test/loops.test.ts`: a strict `equal` on
+a rectangle's area became `close` (the kernel's integral, exact to its last
+few bits, not a sum); a source test greps `src/` for the old functions'
+names. `test/intersect.test.ts`: the three closed forms are gone, so each
+case calls `intersect` with the same curves; the scale-free test runs at 1,
+10 and 1e4 pixels instead of 1e-3, 1 and 1e4, since a segment a thousandth
+of a pixel long lies within the kernel's tolerance (a twentieth of a pixel,
+`TANGENT_EPS`) and is no case a screen can show. Every other expectation
+unchanged; the oracle's fifteen volumes unchanged.
+
+**Lines.** `src/loops.ts` 1952 → 1910, `src/regions.ts` 1181 → 1139,
+`src/intersect.ts` 228 → 141; `src/solids/plane.ts` +357,
+`scripts/solids/glue.cpp` +388. Against the base, 19 files, +1955 −1224. `npm test` now needs the solid kernel built: the
+drawing's regions are the kernel's to find, so nothing above loops.ts can be
+tested without it.
+
+---
 ## 2026-12-01 — a cut keeps no points of its own: a region is a signature, and the notch becomes a hole (bug 88 fixed)
 
 *Checked after the merge (`4c97496`, merged from PR #106 after review):

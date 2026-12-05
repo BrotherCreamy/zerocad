@@ -70,6 +70,23 @@ export interface SmModule {
   _sm_heap_in_use(): number;
   _sm_topology(h: number): number;
   _sm_topology_data(): number;
+  // The plane's questions (plane.ts; docs/plans/kernel-answers-the-plane.md).
+  _sm_plane_begin(half: number): number;
+  _sm_plane_end(h: number): void;
+  _sm_plane_keep(h: number): number;
+  _sm_plane_tolerance(h: number): number;
+  _sm_plane_edge(h: number, tag: number, curve: number, v0: number, x0: number, y0: number, v1: number, x1: number, y1: number): number;
+  _sm_plane_faces(h: number): number;
+  _sm_plane_data(): number;
+  _sm_loop_face(): number;
+  _sm_face_classify(h: number, i: number, x: number, y: number, z: number): number;
+  _sm_face_area(h: number, i: number, accuracy: number): number;
+  _sm_face_interior(h: number, i: number, out: number): number;
+  _sm_profile_intersect(i: number, j: number, tol: number, out: number, cap: number): number;
+  _sm_profile_interval(i: number, out: number): number;
+  _sm_profile_at(i: number, t: number, out: number): number;
+  _sm_profile_nearest(i: number, x: number, y: number, out: number): number;
+  _sm_profile_box(i: number, out: number): number;
 }
 
 /** Doubles per edge in glue.cpp's `sm_edges`. */
@@ -440,7 +457,8 @@ export class SmlibKernel implements SolidKernel {
   heapReserved(): number { return this.m.HEAPU8.buffer.byteLength; }
 }
 
-function addMember(m: SmModule, c: Member): number {
+/** One member into the kernel's profile: its index, or a negative status. Shared with plane.ts, which loads the drawing's curves the same way. */
+export function addMember(m: SmModule, c: Member): number {
   switch (c.kind) {
     case "line": return m._sm_profile_line(c.from[0], c.from[1], c.to[0], c.to[1]);
     case "arc": return m._sm_profile_arc(c.centre[0], c.centre[1], c.radius, c.start, c.end);

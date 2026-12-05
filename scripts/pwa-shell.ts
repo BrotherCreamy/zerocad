@@ -127,8 +127,8 @@ export function cacheName(stamp: string): string {
   return CACHE_PREFIX + slug;
 }
 
-/** The solid kernel's files, beside the page (docs/plans/solids-kernel.md): its Worker, its module and its licence. */
-export const SOLID_FILES = ["solids/worker.js", "solids/smlib.wasm", "solids/LICENSE"];
+/** The solid kernel's files, beside the page (docs/plans/solids-kernel.md): its Worker, the module for the page's own instance, the .wasm and its licence. */
+export const SOLID_FILES = ["solids/worker.js", "solids/module.js", "solids/smlib.wasm", "solids/LICENSE"];
 
 /**
  * What the worker keeps: the page (as "./", the address the app is started

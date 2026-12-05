@@ -1,14 +1,19 @@
-// The three closed forms, and — at least as important — the cases that must
+// Where two screen curves cross — the kernel's answer through `intersect`
+// (docs/plans/kernel-answers-the-plane.md: the three closed forms this file
+// once tested one by one are gone, and every case below is asked of the one
+// function the app calls) — and, at least as important, the cases that must
 // produce *nothing*. A snap that invents a crossing where two curves are
 // merely tangent is worse than no snap at all: it puts a constraint pair on a
 // place the drawing does not have.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  circleCircle, intersect, screenAngle, segmentCircle, segmentSegment,
-  sweepFrom, withinSweep, TANGENT_EPS, type Curve, type Pt,
-} from "../src/intersect.ts";
+import { intersect, screenAngle, sweepFrom, withinSweep, TANGENT_EPS, type Curve, type Pt } from "../src/intersect.ts";
+
+/** The closed forms as they were called, each now the one kernel question. */
+const segmentSegment = (a: Pt, b: Pt, c: Pt, d: Pt) => intersect({ kind: "segment", a, b }, { kind: "segment", a: c, b: d });
+const segmentCircle = (a: Pt, b: Pt, c: Pt, r: number) => intersect({ kind: "segment", a, b }, { kind: "circle", c, r });
+const circleCircle = (c1: Pt, r1: number, c2: Pt, r2: number) => intersect({ kind: "circle", c: c1, r: r1 }, { kind: "circle", c: c2, r: r2 });
 
 /** Sorted so a test can compare two crossings without caring which came first. */
 const sorted = (ps: Pt[]) => ps.map(([x, y]) => [round(x), round(y)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -55,8 +60,11 @@ test("a degenerate (zero-length) segment produces nothing", () => {
 });
 
 test("the parallel test is scale-free", () => {
-  // Nearly-parallel but genuinely crossing inside both extents, at any size.
-  for (const s of [1e-3, 1, 1e4]) {
+  // Nearly-parallel but genuinely crossing inside both extents, at any size
+  // a screen can show: the kernel's tolerance is a twentieth of a pixel
+  // (`TANGENT_EPS`), so segments a thousandth of a pixel long, which the
+  // closed form once resolved, lie within it and are no case of the screen's.
+  for (const s of [1, 10, 1e4]) {
     const hit = segmentSegment([-s, 0], [s, 0], [-s, -s * 1e-4], [s, s * 1e-4]);
     assert.equal(hit.length, 1, `scale ${s}`);
     assert.ok(Math.abs(hit[0][0]) < s * 1e-9, `scale ${s}: got ${hit[0]}`);

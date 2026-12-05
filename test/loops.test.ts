@@ -848,7 +848,8 @@ test("a click inside a rectangle is in it; a click outside is in nothing", () =>
   const loops = findLoops(m);
   assert.equal(loopAt(m, top, ...pixel(top, [20, 15]), loops), loops[0], "one of the loops it was given");
   assert.equal(loopAt(m, top, ...pixel(top, [60, 15])), null);
-  assert.equal(loopAt(m, top, ...pixel(top, [39.9, 29.9]))?.area, 1200, "just inside the corner");
+  // The area is the kernel's integral, exact to its last few bits, not a sum: close, not equal.
+  assert.ok(close(loopAt(m, top, ...pixel(top, [39.9, 29.9]))?.area ?? NaN, 1200), "just inside the corner");
 });
 
 test("a click on an island picks the island — the innermost wins, which nearest-first could not say", () => {
@@ -905,4 +906,20 @@ test("in a turned view a click lands on the tilted rectangle where it is drawn",
   const loops = findLoops(m);
   assert.equal(loopAt(m, view, ...worldToScreen(view, t.at(25, 20)), loops), loops[0]);
   assert.equal(loopAt(m, view, ...worldToScreen(view, t.at(50, 20)), loops), null, "beside it");
+});
+
+// --- the geometry is the kernel's ------------------------------------------------
+
+test("nothing under src/ computes a crossing or a point-in-polygon by hand any more (docs/plans/kernel-answers-the-plane.md)", async () => {
+  // The names of what loops.ts, regions.ts and intersect.ts once did
+  // themselves: closed-form crossings, a winding number, the sampled side of
+  // a line, the face walk's angular order. Each is the kernel's question now
+  // (src/solids/plane.ts), and a function by one of these names coming back
+  // would be the wheel reinvented.
+  const gone = /\b(segmentSegment|segmentCircle|circleCircle|lineCircle|lineConic|conicConic|pathCrossings|turnAbout|samplesOf|faceCycles|splitAtRepeats|relateContainment|withinArc|withinSegment)\s*\(/;
+  for (const f of ["loops.ts", "regions.ts", "intersect.ts", "operations.ts", "faces.ts", "snapping.ts", "boxselect.ts", "picking.ts"]) {
+    const text = await readFile(new URL(`../src/${f}`, import.meta.url), "utf8");
+    const hit = text.match(gone);
+    assert.equal(hit, null, `src/${f} computes ${hit?.[1]} by hand`);
+  }
 });
