@@ -200,11 +200,11 @@ export function signatureLabel(names: readonly string[]): string {
   return names.length <= 2 ? names.join(",") : `${names[0]}–${names[names.length - 1]}`;
 }
 
-/** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance. */
-export function coplanarLoops(a: Pick<Loop, "plane"> & { area?: number }, b: Pick<Loop, "plane"> & { area?: number }): boolean {
+/** Two loops in one plane: parallel, and either's origin on the other's plane — `loopAround`'s tolerance, a millionth of their extent. */
+export function coplanarLoops(a: Pick<Loop, "plane"> & { extent?: number }, b: Pick<Loop, "plane"> & { extent?: number }): boolean {
   if (!parallel(a.plane.normal, b.plane.normal)) return false;
   const off = Math.abs(dot3(sub3(a.plane.origin, b.plane.origin), b.plane.normal));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(a.area ?? 0)), Math.sqrt(Math.abs(b.area ?? 0)));
+  return off <= 1e-6 * Math.max(1, a.extent ?? 0, b.extent ?? 0);
 }
 
 /**

@@ -73,6 +73,7 @@ export interface SmModule {
   // The plane's questions (plane.ts; docs/plans/kernel-answers-the-plane.md).
   _sm_plane_begin(half: number): number;
   _sm_plane_end(h: number): void;
+  _sm_plane_keep(h: number): number;
   _sm_plane_tolerance(h: number): number;
   _sm_plane_edge(h: number, tag: number, curve: number, v0: number, x0: number, y0: number, v1: number, x1: number, y1: number): number;
   _sm_plane_faces(h: number): number;

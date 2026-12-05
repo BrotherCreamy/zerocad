@@ -10,6 +10,22 @@ etc).
 
 ## What's working right now
 
+- **The kernel answers the plane** (2026-12-05,
+  docs/plans/kernel-answers-the-plane.md): the drawing's cells and closed
+  loops (`findLoops`, `closedLoops`), where two curves cross
+  (`intersect.ts`, screen and world), whether a point is inside a loop, a
+  loop's area and a point inside it are SMLib's answers, through
+  `src/solids/plane.ts` (`PlaneKernel`) and the plane section of
+  `scripts/solids/glue.cpp`: one square face per connected piece of the
+  drawing, each piece of a curve an edge made in it (`MakeEdgeInFace`), the
+  faces read back; `GlobalCurveIntersect`, `Point3DClassify`,
+  `SmApiFaceComputeArea`. The hand-written crossing solvers, face walk,
+  winding test, shoelace areas and sampled sides are gone (a test greps for
+  their names). Ours is the bookkeeping — entities, directions, the
+  relations' vertices, names, connected pieces, order, planes. Loaded in
+  the page at start-up and preloaded by `npm test`, which now needs the
+  kernel built. Measured in the CHANGELOG; the decisions taken without the
+  owner in TODO's register.
 - **A cut keeps no points of its own** (2026-12-01,
   docs/plans/cut-keeps-no-points.md, bug 88, format 26): a feature whose
   outline runs through a crossing makes nothing there — no point, no hold,
@@ -1250,9 +1266,11 @@ replacing) the system Node other projects on this machine may depend on.
   intersection is about *two* curves and that pairing is the feature; every
   other kind fills in exactly one. `describeSnap` reads `l1 × c2`.
 
-- **Intersections** (`src/intersect.ts`) — three closed forms
-  (segment–segment, segment–circle, circle–circle) over plain numbers in
-  screen space, plus the **arc-sweep test**, which lives here rather than in
+- **Intersections** (`src/intersect.ts`) — since 2026-12-05 one call to the
+  solid kernel's intersector (`planeKernel().load([...]).crossings`), over
+  plain numbers in screen space, in place of the three closed forms
+  (segment–segment, segment–circle, circle–circle) it had; plus the
+  **arc-sweep test**, which lives here rather than in
   `picking.ts` where it started. Both files ask the same question — "is this
   angle on the arc?" — and two copies of the answer would eventually disagree
   about an arc's last few pixels, giving a crossing you can snap to but not
@@ -2245,7 +2263,10 @@ replacing) the system Node other projects on this machine may depend on.
   calls it yet: a click inside a region still picks nothing, and loops are
   drawn nowhere.
   **`findLoops(model)`** returns every closed loop: a cycle of lines and arcs
-  in one plane, joined end to end, or a whole circle. *Joined* means the same
+  in one plane, joined end to end, or a whole circle. (Since 2026-12-05 the
+  faces, the inside test and the areas below are the solid kernel's —
+  docs/plans/kernel-answers-the-plane.md; what follows describes the
+  hand-written version and what it defined, which the kernel's answers keep.) *Joined* means the same
   point entity or held by `coin` (a union over the relation registry, chains
   included) — never proximity, a crossing or a T (an `on`); the module header
   states it as the honesty line. *One plane* means every line end, arc centre

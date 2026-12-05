@@ -140,6 +140,26 @@ profile whose corners nothing holds together is not one the next drag will
 leave closed. A loop is a question rather than an entity: it is found afresh
 each time, journals nothing and has no name.
 
+**A geometry question is the kernel's to answer** (the owner, 2026-12-04;
+docs/plans/kernel-answers-the-plane.md). Since 2026-12-05 `loops.ts` holds
+no geometry of its own: the faces a plane's curves bound, where two curves
+cross, whether a point is inside a loop, a loop's area and a point inside it
+are the solid kernel's answers, asked through `src/solids/plane.ts`
+(`PlaneKernel`, numbers in and out, no point or entity of the model) and the
+plane section of `scripts/solids/glue.cpp`. Each connected piece of a plane's
+drawing is handed over as the edges of one square face — SMLib's
+topological editing, `MakeEdgeInFace`, which splits the face wherever an
+edge closes a loop and keeps every hole — and the kernel's faces are read
+back with their loops. What `loops.ts` keeps is the bookkeeping: how each
+entity is laid out for the kernel and which way it runs (`Layout`), the
+vertices the relations make (joins, Ts), the crossings' names, the
+connected pieces and bridges, the runs of parts that read as one member, the
+listing order, and the planes a 3D drawing's curves lie in. The module is
+loaded in the page at start-up and before any unit test (`npm test`
+preloads it), so a loop's `area` and the inside tests are synchronous; the
+cost is measured in the CHANGELOG, and the Worker was rejected for the
+callers' sake.
+
 Regions are split as Onshape splits them, by two different arguments that
 leave "joined means held" true. A **T** is held — an end kept on an edge by
 `on`, `oncircle` or `mid`'s line form — so the edge is cut at that point. A
@@ -213,13 +233,15 @@ reads, so the marker can never show a +y the constraints do not mean.
 tools and the command surface, which both need its one answer: the plane a
 click lands on in a 3D model.
 
-`intersect.ts` sits one step *below* those three: closed-form crossings and the
-arc-sweep test, over plain numbers, with no idea a Model exists. It is where it
-is because picking and snapping must give the same answer to "is this angle on
-the arc" — picking asks it of the cursor, snapping asks it of a candidate
-crossing — and a second copy would eventually disagree about an arc's last few
-pixels, producing a crossing you can snap to but not click. Keeping it below
-both is what lets them share the definition without either importing the other.
+`intersect.ts` sits one step *below* those three: the screen's crossings (the
+solid kernel's intersector, through `src/solids/plane.ts`, since 2026-12-05;
+closed forms before) and the arc-sweep test, over plain numbers, with no
+idea a Model exists. It is where it is because picking and snapping must
+give the same answer to "is this angle on the arc" — picking asks it of the
+cursor, snapping asks it of a candidate crossing — and a second copy would
+eventually disagree about an arc's last few pixels, producing a crossing you
+can snap to but not click. Keeping it below both is what lets them share the
+definition without either importing the other.
 
 ## The kernel knows nothing about geometry
 
@@ -1723,7 +1745,9 @@ has no depth test.
 ZeroCAD's equations live in the solver. Its solids are built by a second
 kernel, NVIDIA's SMLib, compiled to wasm from pinned source by
 `scripts/solids/build.sh` and run in a Worker
-(docs/plans/solids-kernel.md). The two kernels never meet. The relational
+(docs/plans/solids-kernel.md); a second instance of the same module runs in
+the page for the plane's questions (`src/solids/plane.ts`, above). The two
+kernels never meet. The relational
 model holds what a user means: a profile, a depth, an axis, a work plane. The
 solid kernel is handed numbers derived from it and hands back faces, edges and
 triangles.

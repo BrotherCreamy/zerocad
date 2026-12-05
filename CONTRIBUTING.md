@@ -45,7 +45,7 @@ without a second download.
 
 ```sh
 npm run typecheck   # tsc --noEmit
-npm test            # unit — the mathematics. No browser; ~30 s with the solid kernel built.
+npm test            # unit — the mathematics. No browser; ~30 s. Needs the solid kernel built: it is preloaded (test/solids/preload.ts).
 npm run test:kernel # the Rust crate's own tests
 npm run test:e2e    # end-to-end — a real browser driving the real app
 npm run gate:walkthrough  # the first ten minutes, by finger and by mouse — before anything else on every merge

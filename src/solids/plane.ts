@@ -54,6 +54,8 @@ export interface PieceUse {
 export interface CellFace {
   /** The sheet's own face, round everything — the outside, which bounds no cell. */
   outside: boolean;
+  /** A point strictly inside the face, where the kernel has one to give. */
+  interior: V2 | null;
   loops: { outer: boolean; uses: PieceUse[] }[];
 }
 
@@ -177,9 +179,25 @@ export class Loaded {
    * vertex, with neither placed yet, lies on an edge or vertex already there.
    */
   cells(pieces: readonly Piece[], half: number): CellFace[] {
+    return this.arrange(pieces, half, false).faces;
+  }
+
+  /**
+   * The same, with the kernel's brep kept as a `LoopFace` of every face but
+   * the outside: the inside of a closed chain that crosses itself, which is
+   * no one face (`PlaneKernel.face` refuses it) but is the faces its own
+   * arrangement bounds. To be `free`d.
+   */
+  cellsKept(pieces: readonly Piece[], half: number): { faces: CellFace[]; face: LoopFace } {
+    const { faces, brep } = this.arrange(pieces, half, true);
+    return { faces, face: { brep, faces: faces.flatMap((f, i) => (f.outside ? [] : [i])) } };
+  }
+
+  private arrange(pieces: readonly Piece[], half: number, keep: boolean): { faces: CellFace[]; brep: number } {
     const m = this.k.m;
     const h = m._sm_plane_begin(half);
     if (h < 0) throw new KernelError("plane", -h - 1);
+    let brep = -1;
     try {
       pieces.forEach((p, tag) => {
         const c = m._sm_plane_edge(h, tag, p.curve, p.v0, p.at0[0], p.at0[1], p.v1, p.at1[0], p.at1[1]);
@@ -194,6 +212,8 @@ export class Loaded {
       const nf = next();
       for (let i = 0; i < nf; i++) {
         const outside = next() === 1;
+        const [ix, iy] = [next(), next()];
+        const interior: V2 | null = Number.isFinite(ix) && Number.isFinite(iy) ? [ix, iy] : null;
         const loops: CellFace["loops"] = [];
         const nl = next();
         for (let k = 0; k < nl; k++) {
@@ -203,13 +223,20 @@ export class Loaded {
           for (let j = 0; j < nu; j++) uses.push({ piece: next(), forward: next() === 1, from: next() });
           loops.push({ outer, uses });
         }
-        faces.push({ outside, loops });
+        faces.push({ outside, interior, loops });
       }
-      return faces;
+      if (keep) brep = m._sm_plane_keep(h);
+      return { faces, brep };
     } finally {
-      m._sm_plane_end(h);
+      if (brep < 0) m._sm_plane_end(h);
     }
   }
+}
+
+/** The kernel's face(s) a loop bounds: a brep and the indices of its faces that are the loop's inside — one, or a lobe each for a chain that crosses itself. */
+export interface LoopFace {
+  brep: number;
+  faces: number[];
 }
 
 export class PlaneKernel {
@@ -246,38 +273,47 @@ export class PlaneKernel {
    * `free`d. The chain must close and not cross itself — a loop of the
    * drawing, which is cut wherever it would.
    */
-  face(members: readonly Member[]): number {
+  face(members: readonly Member[]): LoopFace {
     this.load(members);
     const h = this.m._sm_loop_face();
     if (h < 0) throw new KernelError("loop face", -h - 1);
-    return h;
+    return { brep: h, faces: [0] };
   }
 
-  /** Where `p` lies against the face: inside, outside, on its edge or on a vertex. */
-  contains(face: number, p: V2): Where {
-    const w = this.m._sm_face_classify(face, 0, p[0], p[1], 0);
-    if (w < 0) throw new KernelError("classify", face);
-    return w as Where;
+  /** Where `p` lies against the face: inside any of its faces, else on an edge or a vertex of one, else outside. */
+  contains(face: LoopFace, p: V2): Where {
+    let best: Where = 0;
+    for (const i of face.faces) {
+      const w = this.m._sm_face_classify(face.brep, i, p[0], p[1], 0);
+      if (w < 0) throw new KernelError("classify", face.brep);
+      if (w === 1) return 1;
+      if (w !== 0) best = w as Where;
+    }
+    return best;
   }
 
-  /** The face's area, to a relative accuracy of `accuracy`. */
-  area(face: number, accuracy: number): number {
-    const a = this.m._sm_face_area(face, 0, accuracy);
-    if (!Number.isFinite(a)) throw new KernelError("area", face);
-    return a;
+  /** The face's area, to a relative accuracy of `accuracy` — the sum over its faces. */
+  area(face: LoopFace, accuracy: number): number {
+    let sum = 0;
+    for (const i of face.faces) {
+      const a = this.m._sm_face_area(face.brep, i, accuracy);
+      if (!Number.isFinite(a)) throw new KernelError("area", face.brep);
+      sum += a;
+    }
+    return sum;
   }
 
-  /** A point strictly inside the face. */
-  interior(face: number): V2 {
+  /** A point strictly inside the face — its first, where it is several. */
+  interior(face: LoopFace): V2 {
     return this.doubles(3, (ptr, v) => {
-      if (this.m._sm_face_interior(face, 0, ptr) !== 0) throw new KernelError("interior point", face);
+      if (this.m._sm_face_interior(face.brep, face.faces[0] ?? 0, ptr) !== 0) throw new KernelError("interior point", face.brep);
       const d = v();
       return [d[0], d[1]];
     });
   }
 
-  free(face: number): void {
-    this.m._sm_delete(face);
+  free(face: LoopFace): void {
+    this.m._sm_delete(face.brep);
   }
 
   /** Bytes the kernel's allocator has handed out and not had back. */

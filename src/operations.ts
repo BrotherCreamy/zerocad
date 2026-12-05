@@ -1108,7 +1108,7 @@ function liesIn(model: Model, loop: Loop, ref: string): boolean {
   const p = planeAxes(model, ref);
   if (!p || !parallel(p.n, loop.plane.normal)) return false;
   const off = Math.abs(dot3(sub3(loop.plane.origin, p.origin), p.n));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
+  return off <= 1e-6 * Math.max(1, loop.extent);
 }
 /** The loop `member` is in, found — and refused if it is in none, or in several. */
 function foundProfile(model: Model, member: string, frame: string | null, words: ProfileWords): Profile {
@@ -3909,7 +3909,7 @@ function loopHolding(model: Model, all: Loop[], mine: readonly number[], world: 
 function onSheet(loop: Loop, plane: { origin: number[]; normal: number[] }): boolean {
   if (!parallel(loop.plane.normal, plane.normal)) return false;
   const off = Math.abs(dot3(sub3(loop.plane.origin, plane.origin), plane.normal));
-  return off <= 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
+  return off <= 1e-6 * Math.max(1, loop.extent);
 }
 
 /**

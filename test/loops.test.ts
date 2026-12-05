@@ -907,3 +907,19 @@ test("in a turned view a click lands on the tilted rectangle where it is drawn",
   assert.equal(loopAt(m, view, ...worldToScreen(view, t.at(25, 20)), loops), loops[0]);
   assert.equal(loopAt(m, view, ...worldToScreen(view, t.at(50, 20)), loops), null, "beside it");
 });
+
+// --- the geometry is the kernel's ------------------------------------------------
+
+test("nothing under src/ computes a crossing or a point-in-polygon by hand any more (docs/plans/kernel-answers-the-plane.md)", async () => {
+  // The names of what loops.ts, regions.ts and intersect.ts once did
+  // themselves: closed-form crossings, a winding number, the sampled side of
+  // a line, the face walk's angular order. Each is the kernel's question now
+  // (src/solids/plane.ts), and a function by one of these names coming back
+  // would be the wheel reinvented.
+  const gone = /\b(segmentSegment|segmentCircle|circleCircle|lineCircle|lineConic|conicConic|pathCrossings|turnAbout|samplesOf|faceCycles|splitAtRepeats|relateContainment|withinArc|withinSegment)\s*\(/;
+  for (const f of ["loops.ts", "regions.ts", "intersect.ts", "operations.ts", "faces.ts", "snapping.ts", "boxselect.ts", "picking.ts"]) {
+    const text = await readFile(new URL(`../src/${f}`, import.meta.url), "utf8");
+    const hit = text.match(gone);
+    assert.equal(hit, null, `src/${f} computes ${hit?.[1]} by hand`);
+  }
+});

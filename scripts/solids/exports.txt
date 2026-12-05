@@ -53,6 +53,7 @@ _free
 _sm_intersect_points
 _sm_plane_begin
 _sm_plane_end
+_sm_plane_keep
 _sm_plane_tolerance
 _sm_plane_edge
 _sm_plane_faces

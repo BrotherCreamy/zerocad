@@ -44,6 +44,8 @@
 #include <SmFace.h>
 #include <SmLine.h>
 #include <SmPlane.h>
+#include <SmAxis2Placement.h>
+#include <SmExtent2d.h>
 #include <SmPoly.h>
 #include <SmSphere.h>
 #include <SmTorus.h>
@@ -1094,19 +1096,18 @@ SmFace* faceLeaving(Plane* p, SmVertex* v, const SmCurve& c, double t, double tE
 
 }  // namespace
 
-// A new plane: one square face of side 2*half about the local origin. Handle, or a negative status.
+// A new plane: one square face of side 2*half about the local origin, the
+// XY plane's own face over that domain (measured: a tenth of the cost of a
+// rectangle of four lines made into a face, and a drawing has a plane per
+// connected piece). Handle, or a negative status.
 API int sm_plane_begin(double half) {
-  SmTArray<SmBSplineCurve*> sides;
-  SmApiStatus s = SmApiCreateRectangle(SmPoint3d(0, 0, 0), 2 * half, 2 * half, sides);
-  if (s != SM_SUCCESS) return -(int)s - 1;
-  SmTArray<SmCurve*> cs;
-  for (ULONG i = 0; i < sides.GetSize(); i++) cs.Add(sides[i]);
-  SmBrep* b = nullptr;
-  s = SmApiCreatePlanarFaces(cs, b);
-  if (s != SM_SUCCESS || !b) {
-    for (ULONG i = 0; i < cs.GetSize(); i++) delete cs[i];
-    return -(int)s - 1;
-  }
+  SmBrep* b = new (*SmApiGetOrCreateContext()) SmBrep();
+  SmPlane* pl = nullptr;
+  SmAxis2Placement xy(0, 0, 0, 1, 0, 0, 0, 1, 0);
+  if (SmPlane::CreateCanonical(*SmApiGetOrCreateContext(), xy, pl) != SM_SUCCESS || !pl) { delete b; return -1; }
+  SmFace* f = nullptr;
+  SmStatus s = b->CreateFaceFromSurface(pl, SmExtent2d(-half, -half, half, half), f);
+  if (s != SM_SUCCESS || !f) { delete b; return -(int)s - 1; }
   b->m_bEditingEnabled = TRUE;
   Plane* p = new Plane();
   p->brep = b;
@@ -1123,6 +1124,19 @@ API void sm_plane_end(int h) {
   delete p->brep;
   delete p;
   g_planes[h] = nullptr;
+}
+
+// The plane's brep handed over whole as a brep handle (sm_face_* take it,
+// face indices in sm_plane_faces's order) for a loop whose inside is several
+// faces — one that crosses itself. The plane is spent. Handle, or -1.
+API int sm_plane_keep(int h) {
+  Plane* p = plane(h);
+  if (!p) return -1;
+  SmBrep* b = p->brep;
+  p->brep = nullptr;
+  delete p;
+  g_planes[h] = nullptr;
+  return keep(b);
 }
 
 // The kernel's own tolerance for a plane's topology — what two points within
@@ -1201,7 +1215,8 @@ API int sm_plane_edge(int h, int tag, int i, int v0, double x0, double y0, int v
 }
 
 // The plane's faces, as doubles: n; per face: outside (1 for the square's
-// own face), loop count; per loop: outer (1/0), use count; per use: tag (-1
+// own face), a point strictly inside it (x, y; NaN where the kernel has none
+// to give), loop count; per loop: outer (1/0), use count; per use: tag (-1
 // for the square's edge), forward (1 when the loop runs the piece in its own
 // direction), the vertex id it starts from (-1 for a square corner, -2 for a
 // vertex the caller never named). Every loop is listed counter-clockwise
@@ -1270,6 +1285,16 @@ API int sm_plane_faces(int h) {
       body.insert(body.end(), uses.begin(), uses.end());
     }
     o.push_back(outside ? 1 : 0);
+    // A face split off the sheet keeps the sheet's whole parameter domain,
+    // and the kernel's search for an inside point scans that domain and misses
+    // a small face: its domain is first drawn in to its own boundary.
+    SmPoint3d ip(NAN, NAN, NAN);
+    if (!outside) {
+      SmExtent2d dom;
+      if (f->CalculateUVDomainFromUVTrimCurves(dom) == SM_SUCCESS) f->SetUVDomain(dom);
+      if (SmApiFaceInternalPoint(f, ip) != SM_SUCCESS) ip.Set(NAN, NAN, NAN);
+    }
+    o.push_back(ip.x); o.push_back(ip.y);
     o.insert(o.end(), body.begin(), body.end());
   }
   return (int)o.size();

@@ -169,8 +169,8 @@ import { domain, nurbsOf, pointAt as pathPoint, sampleParams, subCurve, type BSp
 import { frameBasis } from "./relations/refs.ts";
 import { depth, liesOn, screenToPlane, viewAxes, worldToScreen, type Plane, type View } from "./view.ts";
 import { cross3, dot3, lift3, sub3, unit3 } from "./vec3.ts";
-import type { Member, V2 } from "./solids/kernel.ts";
-import { planeKernel, type Loaded, type Piece as KernelPiece, type PieceUse } from "./solids/plane.ts";
+import { planeKernel, type Loaded, type LoopFace, type Piece as KernelPiece, type PieceUse } from "./solids/plane.ts";
+import { KernelError, type Member, type V2 } from "./solids/kernel.ts";
 import { conicMember } from "./solids/profile.ts";
 
 /** The plane a loop lies in. `u × v = normal`, all unit length, three coordinates each. */
@@ -215,9 +215,12 @@ export interface Loop {
   /**
    * The area the members bound, about `plane.normal` — positive as listed. The
    * kernel's, to a part in a million million, read on first use (`makeLoop`):
-   * an integration the kernel does once per loop, not once per frame.
+   * an integration the kernel does once per loop, not once per frame — so a
+   * tolerance is never scaled by it; that is what `extent` is for.
    */
   area: number;
+  /** The span of what bounds the loop — its box's diagonal — for a tolerance to be a fraction of. Cheap. */
+  extent: number;
   /**
    * The smallest coplanar loop that wholly contains this one, as an index into
    * the array `findLoops` returned, or null. Touching at a point still counts
@@ -1278,7 +1281,8 @@ function simpleCycles(walk: Step[]): Step[][] {
  */
 interface Geo {
   sheet: Sheet;
-  face: number;
+  /** The kernel's face for the loop, built on first need (`faceOf`). */
+  face?: LoopFace;
   interior?: V2;
   area?: number;
 }
@@ -1310,7 +1314,7 @@ function cacheOf(model: Model): Cache {
   const key = stateKey(model);
   let c = caches.get(model);
   if (!c || c.key !== key) {
-    if (c) for (const g of c.geos.values()) planeKernel().free(g.face);
+    if (c) for (const g of c.geos.values()) if (g.face !== undefined) planeKernel().free(g.face);
     c = { key, loops: new Map(), geos: new Map() };
     caches.set(model, c);
   }
@@ -1321,10 +1325,8 @@ function cacheOf(model: Model): Cache {
  * The kernel curves of a loop's members, in a sheet about them, head to
  * tail as the loop walks them — a closed chain the kernel makes a face of.
  */
-function memberCurves(model: Model, loop: Loop): { sheet: Sheet; members: Member[] } {
+function memberCurves(model: Model, loop: Loop, sheet: Sheet = sheetFor(model, loop)): { sheet: Sheet; members: Member[] } {
   const layouts = loop.members.map((m) => ({ m, layout: layoutOf(model, model.entities.get(m.name)!) }));
-  const reach = layouts.flatMap(({ layout }) => layout?.reach(loop.plane) ?? []);
-  const sheet = sheetOf(loop.plane, reach);
   const members: Member[] = [];
   for (const { m, layout } of layouts) {
     if (!layout) throw new Error(`"${m.name}" cannot be laid out as it stands, so no face can be made of it`);
@@ -1340,34 +1342,136 @@ function memberCurves(model: Model, loop: Loop): { sheet: Sheet; members: Member
   return { sheet, members };
 }
 
-/** The kernel's face for a loop, built on first use and kept with the drawing's state. */
+/** What the kernel holds for a loop, kept with the drawing's state. */
 function geoOf(model: Model, loop: Loop): Geo {
   const c = cacheOf(model);
   let g = c.geos.get(loop);
   if (!g) {
-    const { sheet, members } = memberCurves(model, loop);
-    g = { sheet, face: planeKernel().face(members) };
+    g = { sheet: sheetFor(model, loop) };
     c.geos.set(loop, g);
   }
   return g;
 }
 
 /**
- * A loop with its `area` read off its kernel face on first use — the one way
- * a `Loop` is made here and in regions.ts, so the two cannot disagree on
- * what an area is.
+ * The kernel's face for a loop, built on first need: the face its members
+ * bound, in its own sheet. A chain that crosses itself — a bow-tie among the
+ * closed loops, which are not cut at a crossing — bounds no one face, and
+ * the kernel refuses it (`SM_ERR_FAILED`, 1001); its inside is then the
+ * faces of its own arrangement, cut where it crosses (`lobeFaces`).
+ */
+function faceOf(model: Model, loop: Loop): Geo & { face: LoopFace } {
+  const g = geoOf(model, loop);
+  if (g.face === undefined) {
+    const { members } = memberCurves(model, loop, g.sheet);
+    try {
+      g.face = planeKernel().face(members);
+    } catch (e) {
+      if (!(e instanceof KernelError) || e.status !== 1001) throw e;
+      g.face = lobeFaces(model, loop, g.sheet);
+    }
+  }
+  return g as Geo & { face: LoopFace };
+}
+
+/**
+ * The faces a self-crossing closed chain bounds: its members, cut where the
+ * kernel finds them crossing, as the edges of one plane, and every face of
+ * it but the outside. The vertices are the members' ends, matched to each
+ * other, and the crossings; each cut's place along a member is the member's
+ * own fraction (`Layout.fraction`), a B-spline's the kernel's parameter.
+ */
+function lobeFaces(model: Model, loop: Loop, sheet: Sheet): LoopFace {
+  const K = planeKernel();
+  interface Stretch { layout: Layout; f0: number; f1: number; curve: number; cuts: { f: number; x: V2; v: number }[] }
+  const stretches: Stretch[] = [];
+  const members: Member[] = [];
+  for (const m of loop.members) {
+    const layout = layoutOf(model, model.entities.get(m.name)!);
+    if (!layout) throw new Error(`"${m.name}" cannot be laid out as it stands, so no face can be made of it`);
+    const [f0, f1] = m.span ?? [0, 1];
+    const stops = m.span === null && layout.closed ? [[0, 0.5], [0.5, 1]] : f1 > 1 ? [[f0, 1], [0, f1 - 1]] : [[f0, f1]];
+    for (const [a, b] of stops) {
+      const piece = layout.piece(sheet, a, b);
+      if (!piece) continue;
+      stretches.push({ layout, f0: a, f1: b, curve: members.length, cuts: [] });
+      members.push(piece.member);
+    }
+  }
+  const loaded = K.load(members);
+  // Vertices: the stretches' ends, those within the sheet's tolerance one vertex.
+  const verts: V2[] = [];
+  const vertexAt = (x: V2): number => {
+    const i = verts.findIndex((v) => dist2(v, x) <= sheet.tol);
+    if (i >= 0) return i;
+    verts.push(x);
+    return verts.length - 1;
+  };
+  const ends = stretches.map((s) => [sheet.local(s.layout.point(s.f0)), sheet.local(s.layout.point(s.f1))] as [V2, V2]);
+  const endVertices = ends.map(([a, b]) => [vertexAt(a), vertexAt(b)] as [number, number]);
+  const fractionAt = (s: Stretch, x: V2, t: number): number => {
+    if (s.layout.fraction) return s.layout.fraction(sheet.world(x));
+    const [lo, hi] = loaded.interval(s.curve);
+    return hi > lo ? s.f0 + (s.f1 - s.f0) * Math.min(1, Math.max(0, (t - lo) / (hi - lo))) : s.f0;
+  };
+  // Crossings, each a vertex; one at a stretch's end is a touch, which the ends already make.
+  for (let i = 0; i < stretches.length; i++) {
+    for (let j = i + 1; j < stretches.length; j++) {
+      const { points, t } = loaded.crossings(stretches[i].curve, stretches[j].curve, sheet.tol);
+      points.forEach((x, k) => {
+        if (ends[i].some((e) => dist2(e, x) <= sheet.tol) || ends[j].some((e) => dist2(e, x) <= sheet.tol)) return;
+        const v = vertexAt(x);
+        for (const [s, tt] of [[stretches[i], t[k][0]], [stretches[j], t[k][1]]] as const) {
+          if (!s.cuts.some((c) => c.v === v)) s.cuts.push({ f: fractionAt(s, x, tt), x, v });
+        }
+      });
+    }
+  }
+  // The pieces: each stretch between consecutive cuts, the kernel's way round.
+  const pieceMembers: Member[] = [];
+  const pieces: KernelPiece[] = [];
+  stretches.forEach((s, i) => {
+    const stops = [{ f: s.f0, x: ends[i][0], v: endVertices[i][0] }, ...s.cuts.sort((a, b) => a.f - b.f), { f: s.f1, x: ends[i][1], v: endVertices[i][1] }];
+    for (let k = 0; k + 1 < stops.length; k++) {
+      const [a, b] = [stops[k], stops[k + 1]];
+      const piece = s.layout.piece(sheet, a.f, b.f);
+      if (!piece) continue;
+      pieces.push(piece.flip
+        ? { curve: pieceMembers.length, v0: b.v, at0: b.x, v1: a.v, at1: a.x }
+        : { curve: pieceMembers.length, v0: a.v, at0: a.x, v1: b.v, at1: b.x });
+      pieceMembers.push(piece.member);
+    }
+  });
+  return K.load(pieceMembers).cellsKept(pieces, KERNEL_SIZE).face;
+}
+
+/**
+ * A loop with its `area` read off its kernel face on first use, and its
+ * `extent` off its members' reach — the one way a `Loop` is made here and in
+ * regions.ts, so the two cannot disagree on what an area is.
  */
 export function makeLoop(model: Model, members: LoopMember[], plane: LoopPlane): Loop {
   const loop = { members, plane, parent: null, children: [] } as unknown as Loop;
   Object.defineProperty(loop, "area", {
     enumerable: true,
     get: () => {
-      const g = geoOf(model, loop);
+      const g = faceOf(model, loop);
       g.area ??= planeKernel().area(g.face, AREA_ACCURACY) / (g.sheet.scale * g.sheet.scale);
       return g.area;
     },
   });
+  let extent: number | null = null;
+  Object.defineProperty(loop, "extent", {
+    enumerable: true,
+    get: () => (extent ??= KERNEL_SIZE / sheetFor(model, loop).scale),
+  });
   return loop;
+}
+
+/** The sheet a loop's members are measured in: about the (u, v) they reach, `KERNEL_SIZE` across. No kernel. */
+function sheetFor(model: Model, loop: Loop): Sheet {
+  const reach = loop.members.flatMap((m) => layoutOf(model, model.entities.get(m.name)!)?.reach(loop.plane) ?? []);
+  return sheetOf(loop.plane, reach);
 }
 
 /**
@@ -1397,22 +1501,22 @@ function loopVertices(model: Model, loop: Loop): number[][] {
  */
 export function withinLoop(model: Model, inner: Loop, outer: Loop): boolean {
   if (!insideLoop(model, outer, interiorPoint(model, inner))) return false;
-  const g = geoOf(model, outer);
+  const g = faceOf(model, outer);
   const K = planeKernel();
   return loopVertices(model, inner).every((p) => K.contains(g.face, g.sheet.local(p)) !== 0);
 }
 
-/** A world point strictly inside the loop — the kernel's own, read once. */
+/** A world point strictly inside the loop — the kernel's own, read once: the arrangement's where the loop is a cell of it, else its own face's. */
 export function interiorPoint(model: Model, loop: Loop): number[] {
   const g = geoOf(model, loop);
-  g.interior ??= planeKernel().interior(g.face);
+  if (!g.interior) g.interior = planeKernel().interior(faceOf(model, loop).face);
   return g.sheet.world(g.interior);
 }
 
-/** Whether a world point lies within the loop's plane, to a millionth of the loop's size (the span of what bounds it). */
-function onPlaneOf(model: Model, loop: Loop, world: number[]): boolean {
+/** Whether a world point lies within the loop's plane, to a millionth of the loop's extent. */
+function onPlaneOf(loop: Loop, world: number[]): boolean {
   const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
-  return off <= 1e-6 * Math.max(1, KERNEL_SIZE / geoOf(model, loop).sheet.scale);
+  return off <= 1e-6 * Math.max(1, loop.extent);
 }
 
 /**
@@ -1424,8 +1528,8 @@ function onPlaneOf(model: Model, loop: Loop, world: number[]): boolean {
  * or none at all (operations.ts's `featureRegion`).
  */
 export function insideLoop(model: Model, loop: Loop, world: number[]): boolean {
-  if (!onPlaneOf(model, loop, world)) return false;
-  const g = geoOf(model, loop);
+  if (!onPlaneOf(loop, world)) return false;
+  const g = faceOf(model, loop);
   return planeKernel().contains(g.face, g.sheet.local(world)) === 1;
 }
 
@@ -1543,8 +1647,7 @@ function find(model: Model, cutCrossings: boolean, only?: ReadonlySet<string>): 
         faces = K.load(pieceMembers).cells(pieces, KERNEL_SIZE);
       } catch (e) {
         const names = [...new Set(comp.map((p) => p.src.name))].join(", ");
-        const dump = process.env.ZEROCAD_DUMP_PIECES ? ` ${JSON.stringify({ pieces, members: pieceMembers })}` : "";
-        throw new Error(`the kernel could not make faces of ${names}: ${e instanceof Error ? e.message : String(e)}${dump}`);
+        throw new Error(`the kernel could not make faces of ${names}: ${e instanceof Error ? e.message : String(e)}`);
       }
       // A step of a face's walk: the piece's part, walked against its own
       // direction when the kernel runs the piece backwards and the piece ran
@@ -1558,8 +1661,14 @@ function find(model: Model, cutCrossings: boolean, only?: ReadonlySet<string>): 
         if (keys.has(key)) return null;
         keys.add(key);
         const own = new Set(steps.map((s) => s.part));
+        const loop = makeLoop(model, loopMembers, plane);
+        // The kernel's point inside the face is the loop's, where the loop is
+        // the face's own outline — read off the arrangement, so a cell asked
+        // where it lies needs no face of its own.
+        const inside = faces[face].interior;
+        if (inside && !walks[face].some((cycles) => cycles.length > 1)) cacheOf(model).geos.set(loop, { sheet, interior: inside });
         const f: Found = {
-          loop: makeLoop(model, loopMembers, plane), group: gi, component: ci, face, parts: own,
+          loop, group: gi, component: ci, face, parts: own,
           rank: rankOf(runs.map((r): [number, number] => [r.src.order, wholeRun(r) ? -1 : mod(r.lo, 1)])),
           box: boxOf([...own].flatMap((p) => boxes[sources.indexOf(p.src)])),
         };

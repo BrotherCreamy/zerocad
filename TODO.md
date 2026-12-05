@@ -33,6 +33,32 @@ otherwise.
 
 ## Decisions made so far — veto here if any are wrong
 
+- **A geometry question is the kernel's to answer** (the owner, 2026-12-04;
+  built 2026-12-05, `claude/kernel-answers-the-plane`,
+  docs/plans/kernel-answers-the-plane.md). The drawing's cells, closed
+  loops, crossings, inside tests, areas and interior points are SMLib's —
+  its topological editing (`MakeEdgeInFace` on a square face per connected
+  piece), its intersector, `Point3DClassify`, `SmApiFaceComputeArea`. Ours
+  is the bookkeeping. Each vetoable:
+  - **In the page, synchronously, not in the Worker** — the answer must be
+    current for the click and the frame; measured a few ms at the
+    walkthrough's scale, tens on a hundred separate loops (CHANGELOG).
+  - **Two curves lying along each other in one connected piece**: the later
+    curve's shared stretch is dropped and it is cut where it parts; in
+    separate pieces nothing is cut and the loops overlap as before.
+  - **Inside a closed loop** = a point inside is, *and* every vertex is
+    inside or on — a loop lying partly over another along a shared edge is
+    not inside it.
+  - **A self-crossing closed loop** (a bow-tie) is one loop of its whole
+    members whose inside is its lobes' faces, its area their sum.
+  - **The tolerance is the kernel's**: points within 1e-5 of the drawing's
+    size are one vertex (was 1e-6 of the view); an area is an integral at
+    1e-12 (the one test that read a rectangle's area exactly now reads it
+    to 1e-9).
+  - **`npm test` needs the solid kernel built** (it preloads the module);
+    the app's regions and features need it in the page too. Lines and
+    points alone still run without it.
+
 - **A circle drawn on a face is held on the face's plane and nothing more —
   decided by the owner (2026-11-30).** Asked whether such a circle should
   be held inside the face's edges too, which would have let the solver read
@@ -3312,6 +3338,25 @@ are flagged as such.
       the drawing to close, and the organiser's row says why.
 
 ## Next up
+
+- [ ] **The kernel's plane is slower than the hand-written code on a
+  drawing of many separate loops** (2026-12-05; a plate with 96 holes: 69 ms
+  per `findLoops` against 1.4 — one plane per connected piece at ~0.4 ms,
+  and containment across pieces by classification; the walkthrough's
+  drawing is 2–4 ms against 0.8). Two cuts available before anything is
+  moved off the page: share a piece that crosses nothing between the cells
+  pass and the closed-loops pass (they are the same arrangement there), and
+  classify a cell against the arrangement's own face instead of a face built
+  per loop (`faceOf` builds one for the parent on first containment test).
+  A Worker is the third route, and changes every caller's contract.
+- [ ] **A loop cut where it parts from a curve it lay along runs between
+  points nothing holds** (2026-12-05, the overlap rule within one connected
+  piece): operations.ts refuses to build on such a loop by its existing
+  rule ("a part of an edge runs between its own points, or points held on
+  it"). Say so in the refusal, or hold a point there — the owner's call.
+- [ ] **A self-crossing closed loop's area is its lobes' sum** (2026-12-05;
+  the old shoelace gave their difference). Nothing drawn or tested reads
+  it; decide what a bow-tie's area should mean, if anything.
 
 - [ ] **Steal from SolidCraft (owner's pointer, 2026-11-26)**: tangency-labs/
   solidcraft (Apache-2.0/MIT, clean-room Rust parametric CAD) runs on
