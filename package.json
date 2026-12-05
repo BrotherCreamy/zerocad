@@ -10,7 +10,7 @@
     "oracle:derive": "node --experimental-strip-types test/oracle/derive.ts",
     "dev": "vite",
     "build": "npm run build:kernel && vite build",
-    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "test": "node --experimental-strip-types --import ./test/solids/preload.ts --test test/*.test.ts",
     "test:e2e": "node --experimental-strip-types test/e2e/run.ts",
     "gate:walkthrough": "node --experimental-strip-types test/e2e/run.ts test/e2e/walkthrough.e2e.ts",
     "test:all": "npm run typecheck && npm test && npm run test:kernel && npm run test:e2e",

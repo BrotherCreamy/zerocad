@@ -848,7 +848,8 @@ test("a click inside a rectangle is in it; a click outside is in nothing", () =>
   const loops = findLoops(m);
   assert.equal(loopAt(m, top, ...pixel(top, [20, 15]), loops), loops[0], "one of the loops it was given");
   assert.equal(loopAt(m, top, ...pixel(top, [60, 15])), null);
-  assert.equal(loopAt(m, top, ...pixel(top, [39.9, 29.9]))?.area, 1200, "just inside the corner");
+  // The area is the kernel's integral, exact to its last few bits, not a sum: close, not equal.
+  assert.ok(close(loopAt(m, top, ...pixel(top, [39.9, 29.9]))?.area ?? NaN, 1200), "just inside the corner");
 });
 
 test("a click on an island picks the island — the innermost wins, which nearest-first could not say", () => {

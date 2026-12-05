@@ -36,6 +36,11 @@
 #include <SmEdgeuse.h>
 #include <SmFaceuse.h>
 #include <SmLoopuse.h>
+#include <SmLoop.h>
+#include <SmPointClass.h>
+#include <SmSolutionArray.h>
+#include <SmVertexuse.h>
+#include <SmTol.h>
 #include <SmFace.h>
 #include <SmLine.h>
 #include <SmPlane.h>
@@ -1037,6 +1042,364 @@ API int sm_topology(int h) {
 }
 
 API const double* sm_topology_data() { return g_topo.data(); }
+
+// ---- the plane: a drawing's cells as the kernel's faces -------------------
+// (docs/plans/kernel-answers-the-plane.md)
+//
+// The drawing's curves lie in the local XY plane, as a profile's do. A plane
+// starts as one square face wide enough to hold the whole drawing; each piece
+// of a curve between two vertices is then added as an edge with the kernel's
+// own Euler operator (SmBrep::MakeEdgeInFace), which finds the sector the
+// piece leaves each vertex by, splits the face it crosses and keeps every
+// loop. A piece's face is the one around its first vertex that the kernel
+// says the piece runs into (SmFace::FindVertexSector); a vertex not yet made
+// is made there, a lone vertex loop in that face. When every piece is in,
+// the bounded faces are the cells of the drawing; the square's own face is
+// the outside and is not one. Nothing here is classified by hand: no
+// angular order, no winding, no area.
+
+namespace {
+
+struct Plane {
+  SmBrep* brep = nullptr;
+  std::vector<SmVertex*> verts;   // by the caller's vertex id
+  std::vector<SmVertex*> corners; // the square's own
+};
+
+std::vector<Plane*> g_planes;
+std::vector<double> g_planeOut;
+
+Plane* plane(int h) { return (h >= 0 && h < (int)g_planes.size()) ? g_planes[h] : nullptr; }
+
+SmVertex* vertexOf(Plane* p, int v) { return v >= 0 && v < (int)p->verts.size() ? p->verts[v] : nullptr; }
+
+// The face around `v` that the curve runs into leaving `v` at parameter `t`
+// towards `tEnd` — the kernel's own sector test — or null.
+SmFace* faceLeaving(Plane* p, SmVertex* v, const SmCurve& c, double t, double tEnd, SmOrientType o) {
+  SmTArray<SmFace*> around;
+  v->GetFaces(around);
+  for (ULONG i = 0; i < around.GetSize(); i++) {
+    SmVertexuse* vu = nullptr;
+    SmBoolean problem = FALSE;
+    SmClassifyProblem why = SM_CP_NONE;
+    // Validated even where a face has one sector at the vertex: an unvalidated
+    // single sector is taken on trust, and a piece leaving a vertex two faces
+    // share was given the wrong face by it (measured: a third of random orders).
+    if (around[i]->FindVertexSector(v, c, nullptr, t, tEnd, o, p->brep->GetTolerance(), TRUE, vu, problem, why) == SM_SUCCESS && vu) {
+      return around[i];
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+// A new plane: one square face of side 2*half about the local origin. Handle, or a negative status.
+API int sm_plane_begin(double half) {
+  SmTArray<SmBSplineCurve*> sides;
+  SmApiStatus s = SmApiCreateRectangle(SmPoint3d(0, 0, 0), 2 * half, 2 * half, sides);
+  if (s != SM_SUCCESS) return -(int)s - 1;
+  SmTArray<SmCurve*> cs;
+  for (ULONG i = 0; i < sides.GetSize(); i++) cs.Add(sides[i]);
+  SmBrep* b = nullptr;
+  s = SmApiCreatePlanarFaces(cs, b);
+  if (s != SM_SUCCESS || !b) {
+    for (ULONG i = 0; i < cs.GetSize(); i++) delete cs[i];
+    return -(int)s - 1;
+  }
+  b->m_bEditingEnabled = TRUE;
+  Plane* p = new Plane();
+  p->brep = b;
+  SmTArray<SmVertex*> vs;
+  b->GetVertices(vs);
+  for (ULONG i = 0; i < vs.GetSize(); i++) p->corners.push_back(vs[i]);
+  g_planes.push_back(p);
+  return (int)g_planes.size() - 1;
+}
+
+API void sm_plane_end(int h) {
+  Plane* p = plane(h);
+  if (!p) return;
+  delete p->brep;
+  delete p;
+  g_planes[h] = nullptr;
+}
+
+// The kernel's own tolerance for a plane's topology — what two points within
+// are one vertex to it, and what the drawing is scaled against.
+API double sm_plane_tolerance(int h) {
+  Plane* p = plane(h);
+  return p ? (double)p->brep->GetTolerance() : NAN;
+}
+
+// Piece `tag` of the drawing: the whole profile curve `i`, in its own
+// direction, as an edge from vertex v0 (at its start, (x0, y0)) to v1 (at its
+// end, (x1, y1)); v0 == v1 for a closed curve. A vertex not made yet is made
+// here, in the face the piece runs into; when neither is, the piece is the
+// first of its drawing and goes into the one face there is. 0; -7 no face
+// around the first vertex takes the piece (it runs along an edge, or out of
+// the sheet); -9 neither vertex exists and the sheet has more than one face;
+// else a negative kernel status less 100. -9 also when the first vertex of a
+// later connected part lies on an edge or vertex already there.
+API int sm_plane_edge(int h, int tag, int i, int v0, double x0, double y0, int v1, double x1, double y1) {
+  Plane* p = plane(h);
+  if (!p || i < 0 || i >= (int)g_profile.size() || v0 < 0 || v1 < 0) return -1;
+  int top = std::max(v0, v1);
+  if ((int)p->verts.size() <= top) p->verts.resize(top + 1, nullptr);
+  SmCurve* c = g_profile[i];
+  SmExtent1d iv = c->GetNaturalInterval();
+  SmFace* f = nullptr;
+  if (!p->verts[v0] && !p->verts[v1]) {
+    // The first piece of a connected part of the drawing: with one face there
+    // is nothing to ask; among several, the kernel says which holds the point.
+    SmTArray<SmFace*> fs;
+    faces(p->brep, fs);
+    if (fs.GetSize() == 1) f = fs[0];
+    else {
+      SmPointClassification pc;
+      if (p->brep->Point3DClassify(SmPoint3d(x0, y0, 0), SmTol::GetZoneTol3d(p->brep), TRUE, pc) != SM_SUCCESS
+          || pc.GetPointClass() != SM_PC_FACE) return -9;
+      f = (SmFace*)pc.GetObject();
+    }
+  } else if (p->verts[v0]) {
+    f = faceLeaving(p, p->verts[v0], *c, iv.GetMin(), iv.GetMax(), SM_OT_SAME);
+  } else {
+    f = faceLeaving(p, p->verts[v1], *c, iv.GetMax(), iv.GetMin(), SM_OT_OPPOSITE);
+  }
+  if (!f) {
+    // No sector takes the piece where it leaves its vertex — two edges leave
+    // tangent to each other there (a fillet's arc beside the line it rounds
+    // off), and the sector between them has no angle to test. The kernel
+    // still knows which face holds the piece's middle.
+    SmPoint3d mid;
+    c->EvaluatePoint(0.5 * (iv.GetMin() + iv.GetMax()), mid);
+    SmPointClassification pc;
+    if (p->brep->Point3DClassify(mid, SmTol::GetZoneTol3d(p->brep), TRUE, pc) == SM_SUCCESS && pc.GetPointClass() == SM_PC_FACE) {
+      f = (SmFace*)pc.GetObject();
+    }
+  }
+  if (!f) return -7;
+  for (int k = 0; k < 2; k++) {
+    int v = k == 0 ? v0 : v1;
+    if (p->verts[v]) continue;
+    SmLoop* nl = nullptr;
+    SmVertex* nv = nullptr;
+    SmPoint3d pt(k == 0 ? x0 : x1, k == 0 ? y0 : y1, 0);
+    if (p->brep->MakeVertexLoop(f, pt, nl, nv) != SM_SUCCESS || !nv) return -6;
+    p->verts[v] = nv;
+  }
+  SmCurve* cp = nullptr;
+  if (c->Copy(*SmApiGetOrCreateContext(), cp) != SM_SUCCESS || !cp) return -8;
+  SmEdge* ne = nullptr;
+  SmLoop* nl = nullptr;
+  SmFace* nf = nullptr;
+  SmStatus s = p->brep->MakeEdgeInFace(f, p->verts[v0], p->verts[v1], cp, nullptr, iv, SM_OT_SAME,
+                                       p->brep->GetTolerance(), ne, nl, nf);
+  if (s != SM_SUCCESS || !ne) { delete cp; return -(int)s - 100; }
+  setTag(ne, tag);
+  return 0;
+}
+
+// The plane's faces, as doubles: n; per face: outside (1 for the square's
+// own face), loop count; per loop: outer (1/0), use count; per use: tag (-1
+// for the square's edge), forward (1 when the loop runs the piece in its own
+// direction), the vertex id it starts from (-1 for a square corner, -2 for a
+// vertex the caller never named). Every loop is listed counter-clockwise
+// about +z, the outer loop first.
+API int sm_plane_faces(int h) {
+  Plane* p = plane(h);
+  if (!p) return -1;
+  std::unordered_map<SmVertex*, int> vid;
+  for (size_t i = 0; i < p->verts.size(); i++) if (p->verts[i] && !vid.count(p->verts[i])) vid[p->verts[i]] = (int)i;
+  for (SmVertex* v : p->corners) if (!vid.count(v)) vid[v] = -1;
+  std::vector<double>& o = g_planeOut;
+  o.clear();
+  SmTArray<SmFace*> fs;
+  faces(p->brep, fs);
+  o.push_back((double)fs.GetSize());
+  // Every face lies on the one plane the square was made on; its normal is
+  // read once, and each face's own side of it from its faceuse.
+  double nz = 1;
+  if (fs.GetSize()) {
+    SmVector3d n(0, 0, 1);
+    if (SmApiEvaluateSurfaceNormal(fs[0]->GetSurface(), SmVector2d(0, 0), n) == SM_SUCCESS) nz = n.z;
+  }
+  for (ULONG i = 0; i < fs.GetSize(); i++) {
+    SmFace* f = fs[i];
+    SmFaceuse* fu = f->GetUpwardFaceuse();
+    bool ccw = (fu->GetOrientation() == SM_OT_SAME) == (nz > 0);
+    SmTArray<SmLoopuse*> lus;
+    fu->GetLoopuses(lus);
+    bool outside = false;
+    std::vector<double> body;
+    body.push_back((double)lus.GetSize());
+    for (ULONG k = 0; k < lus.GetSize(); k++) {
+      SmTArray<SmEdgeuse*> eus;
+      lus[k]->GetEdgeuses(eus);
+      SmLoop* loop = lus[k]->GetLoop();
+      body.push_back(loop && loop->IsOuterLoop() ? 1 : 0);
+      body.push_back((double)eus.GetSize());
+      std::vector<double> uses;
+      for (ULONG j = 0; j < eus.GetSize(); j++) {
+        SmEdgeuse* eu = eus[j];
+        const SmEdge* e = eu->GetEdge();
+        long tag = e ? tagOf(e) : -1;
+        if (tag < 0) outside = true;
+        bool fwd = eu->GetOrientation() == SM_OT_SAME;
+        SmVertexuse* vu = eu->GetVertexuse();
+        SmVertex* v = vu ? vu->GetVertex() : nullptr;
+        int id = v && vid.count(v) ? vid[v] : -2;
+        uses.push_back((double)tag);
+        uses.push_back(fwd ? 1 : 0);
+        uses.push_back((double)id);
+      }
+      if (!ccw) {
+        // Walk it the other way: reverse the order of uses, flip each use's
+        // direction, and start each from the vertex it used to end at.
+        std::vector<double> r;
+        ULONG m = eus.GetSize();
+        for (ULONG j = 0; j < m; j++) {
+          ULONG src = m - 1 - j;
+          ULONG prev = (src + 1) % m;  // the use after src runs from src's end vertex
+          r.push_back(uses[src * 3]);
+          r.push_back(uses[src * 3 + 1] == 1 ? 0 : 1);
+          r.push_back(uses[prev * 3 + 2]);
+        }
+        uses = r;
+      }
+      body.insert(body.end(), uses.begin(), uses.end());
+    }
+    o.push_back(outside ? 1 : 0);
+    o.insert(o.end(), body.begin(), body.end());
+  }
+  return (int)o.size();
+}
+
+API const double* sm_plane_data() { return g_planeOut.data(); }
+
+// ---- one loop as one face --------------------------------------------------
+
+// A face bounded by the profile's curves, which must close head to tail into
+// one or more loops that do not cross (SmApiCreatePlanarFaces). Handle, or a
+// negative status. The profile is consumed.
+API int sm_loop_face() {
+  SmTArray<SmCurve*> a = profileArray();
+  SmBrep* b = nullptr;
+  SmApiStatus s = SmApiCreatePlanarFaces(a, b);
+  if (s != SM_SUCCESS || !b) return -(int)s - 1;
+  g_profile.clear();
+  return keep(b);
+}
+
+// Where (x, y, z) lies against face i of brep h: 0 outside, 1 inside, 2 on an
+// edge, 3 on a vertex; -1 for no such face.
+API int sm_face_classify(int h, int i, double x, double y, double z) {
+  SmBrep* b = get(h);
+  if (!b) return -1;
+  SmTArray<SmFace*> f;
+  faces(b, f);
+  if (i < 0 || i >= (int)f.GetSize()) return -1;
+  SmPointClassification pc;
+  if (f[i]->Point3DClassify(SmPoint3d(x, y, z), SmTol::GetZoneTol3d(b), TRUE, pc) != SM_SUCCESS) return -1;
+  switch (pc.GetPointClass()) {
+    case SM_PC_FACE: return 1;
+    case SM_PC_EDGE: return 2;
+    case SM_PC_VERTEX: return 3;
+    default: return 0;
+  }
+}
+
+// The area of face i of brep h, to the relative accuracy asked; NaN when it cannot be had.
+API double sm_face_area(int h, int i, double accuracy) {
+  SmBrep* b = get(h);
+  if (!b) return NAN;
+  SmTArray<SmFace*> f;
+  faces(b, f);
+  if (i < 0 || i >= (int)f.GetSize()) return NAN;
+  double area = NAN;
+  if (SmApiFaceComputeArea(f[i], accuracy, area) != SM_SUCCESS) return NAN;
+  return area;
+}
+
+// A point strictly inside face i of brep h: out = x, y, z. 0, or -1.
+API int sm_face_interior(int h, int i, double* out) {
+  SmBrep* b = get(h);
+  if (!b) return -1;
+  SmTArray<SmFace*> f;
+  faces(b, f);
+  if (i < 0 || i >= (int)f.GetSize()) return -1;
+  SmPoint3d p;
+  if (SmApiFaceInternalPoint(f[i], p) != SM_SUCCESS) return -1;
+  out[0] = p.x; out[1] = p.y; out[2] = p.z;
+  return 0;
+}
+
+// ---- questions of the profile's curves --------------------------------------
+
+// Where profile curves i and j meet, within `tol`: per solution 7 doubles —
+// kind (0 a point, 1 an overlap), the parameter on i, on j, x, y, and for an
+// overlap the parameters on i and j where it ends (NaN otherwise). The count,
+// or a negative status. A pair that meets nowhere is 0.
+API int sm_profile_intersect(int i, int j, double tol, double* out, int cap) {
+  if (i < 0 || j < 0 || i >= (int)g_profile.size() || j >= (int)g_profile.size()) return -1;
+  SmCurve* a = g_profile[i];
+  SmCurve* b = g_profile[j];
+  SmSolutionArray sols;
+  SmStatus s = a->GlobalCurveIntersect(a->GetNaturalInterval(), *b, b->GetNaturalInterval(), tol, sols);
+  if (s != SM_SUCCESS) return -(int)s - 1;
+  int n = 0;
+  for (ULONG k = 0; k < sols.GetSize() && (n + 1) * 7 <= cap; k++) {
+    SmSolution& r = sols[k];
+    bool range = r.m_eSolutionType == SM_ST_RANGE_OF_VALUES;
+    SmPoint3d pt;
+    a->EvaluatePoint(r.m_vStart[0], pt);
+    double* o = out + n * 7;
+    o[0] = range ? 1 : 0;
+    o[1] = r.m_vStart[0]; o[2] = r.m_vStart[1];
+    o[3] = pt.x; o[4] = pt.y;
+    o[5] = range ? r.m_vEnd[0] : NAN;
+    o[6] = range ? r.m_vEnd[1] : NAN;
+    n++;
+  }
+  return n;
+}
+
+// Profile curve i's natural parameter range: out = min, max.
+API int sm_profile_interval(int i, double* out) {
+  if (i < 0 || i >= (int)g_profile.size()) return -1;
+  SmExtent1d iv = g_profile[i]->GetNaturalInterval();
+  out[0] = iv.GetMin(); out[1] = iv.GetMax();
+  return 0;
+}
+
+// Profile curve i at parameter t: out = x, y, z, dx, dy, dz (the tangent).
+API int sm_profile_at(int i, double t, double* out) {
+  if (i < 0 || i >= (int)g_profile.size()) return -1;
+  SmVector3d pd[2];
+  if (g_profile[i]->Evaluate(t, 1, true, pd) != SM_SUCCESS) return -2;
+  out[0] = pd[0].x; out[1] = pd[0].y; out[2] = pd[0].z;
+  out[3] = pd[1].x; out[4] = pd[1].y; out[5] = pd[1].z;
+  return 0;
+}
+
+// The parameter of profile curve i's point nearest (x, y, 0), and how far: out = t, distance.
+API int sm_profile_nearest(int i, double x, double y, double* out) {
+  if (i < 0 || i >= (int)g_profile.size()) return -1;
+  SmPoint3d q;
+  double t = NAN, d = NAN;
+  if (SmApiCurveClosestPoint(g_profile[i], SmPoint3d(x, y, 0), q, t, d) != SM_SUCCESS) return -2;
+  out[0] = t; out[1] = d;
+  return 0;
+}
+
+// Profile curve i's box: out = xmin, ymin, xmax, ymax.
+API int sm_profile_box(int i, double* out) {
+  if (i < 0 || i >= (int)g_profile.size()) return -1;
+  SmExtent3d box;
+  if (g_profile[i]->CalculateBoundingBox(g_profile[i]->GetNaturalInterval(), &box) != SM_SUCCESS) return -2;
+  out[0] = box.GetMin().x; out[1] = box.GetMin().y; out[2] = box.GetMax().x; out[3] = box.GetMax().y;
+  return 0;
+}
 
 // ---- memory -----------------------------------------------------------------
 

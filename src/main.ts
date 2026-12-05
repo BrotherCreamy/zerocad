@@ -57,7 +57,8 @@ import { Bodies } from "./bodies.ts";
 import { describeEdge, edgeAt, edgeLength, edgePoints, edgesInBox } from "./kerneledges.ts";
 import { setSolidReader } from "./relations/measure.ts";
 import { openFaceNames } from "./operations.ts";
-import { solidsClient, solidsLicence } from "./solidshost.ts";
+import { planeModule, solidsClient, solidsLicence } from "./solidshost.ts";
+import { ensurePlaneKernel } from "./solids/plane.ts";
 import { kernelBody } from "./kernelbrep.ts";
 import type { KernelSolid } from "./step.ts";
 import { SOLID_EDGE, visibleFaces } from "./faces.ts";
@@ -579,6 +580,14 @@ async function main() {
   statusLine.show("loading", "loading kernel…");
   await ensureKernelLoaded();
   log("kernel loaded");
+  // The solid kernel, in the page: the drawing's regions are its to find
+  // (docs/plans/kernel-answers-the-plane.md), and they are asked for by every
+  // frame and every click, so it is here before the first drawing is read —
+  // the autosave's restore below reads regions off the saved drawing.
+  statusLine.show("loading", "loading the solid kernel…");
+  const t0 = performance.now();
+  await ensurePlaneKernel(planeModule);
+  log(`solid kernel loaded in the page (${(performance.now() - t0).toFixed(0)} ms)`);
 
   // `let`, not `const`: opening a saved file replaces the model outright, and
   // everything below reads through this binding so the swap reaches all of it.

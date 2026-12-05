@@ -43,7 +43,7 @@ import { endRelation, entityKind, isClosedEntity, memberName, type ExtrudeFeatur
 import { lidReach } from "./relations/extrusion.ts";
 import { emptyReason, featureOutline } from "./regions.ts";
 import { OFFENDING } from "./kernel/problem.ts";
-import { memberPoints } from "./solids/profile.ts";
+import { memberPoints, conicMember } from "./solids/profile.ts";
 import { portionAngles } from "./arcgeom.ts";
 import { curveFrame, curvePath, featurePlane, planeAxes as refPlaneAxes } from "./curveplane.ts";
 import { derivs, domain, nearestParam, nurbsOf, pointAt as pathPoint, subCurve, type BSpline } from "./bspline.ts";
@@ -1408,21 +1408,8 @@ export function roleSurface(model: Model, f: FeatureEntry, role: "base" | "lid" 
  */
 export function ellipticArcMember(c: [number, number], ux: [number, number], vy: [number, number], a: number, b: number,
                                   t0: number, t1: number): Member {
-  const k = Math.max(1, Math.ceil((t1 - t0) / (Math.PI / 2) - 1e-9));
-  const step = (t1 - t0) / k;
-  const w = Math.cos(step / 2);
-  const at = (t: number, s = 1): [number, number, number] => {
-    const [x, y] = [(a * Math.cos(t)) / s, (b * Math.sin(t)) / s];
-    return [c[0] + x * ux[0] + y * vy[0], c[1] + x * ux[1] + y * vy[1], s === 1 ? 1 : w];
-  };
-  const points: [number, number, number][] = [at(t0)];
-  for (let i = 0; i < k; i++) {
-    const s0 = t0 + i * step;
-    points.push(at(s0 + step / 2, w), at(s0 + step));
-  }
-  const knots = Array.from({ length: k + 1 }, (_, i) => i / k);
-  const mults = knots.map((_, i) => (i === 0 || i === k ? 3 : 2));
-  return { kind: "nurbs", degree: 2, knots, mults, points };
+  // The same pieces loops.ts hands the kernel for a conic (solids/profile.ts).
+  return conicMember(c, ux, vy, a, b, t0, t1);
 }
 
 export function ellipseMember(c: [number, number], ux: [number, number], a: number, b: number): Member {

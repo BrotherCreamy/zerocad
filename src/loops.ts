@@ -11,6 +11,17 @@
 // is a *question*, not an entity. Finding loops journals nothing, claims no
 // names and moves nothing.
 //
+// **The geometry is the solid kernel's to answer** (docs/plans/
+// kernel-answers-the-plane.md; the owner: *"Surely the brep kernel … has these
+// abilities built in. Why are you reinventing the wheel?"*). Where two curves
+// cross, what faces a plane's curves bound, whether a point is inside a face,
+// a face's area: every one is asked of SMLib (src/solids/plane.ts), the same
+// kernel the solids are built with, loaded in the page. This file keeps what
+// is ours — which entity is which curve, what the relations join, the names
+// of things, the order loops are listed in — and the rules below about what
+// counts as joined, cut and crossing. It computes no intersection, orders no
+// edges round a vertex, walks no face, counts no winding and sums no area.
+//
 // **Joined means held, never near.** This is the module's honesty line. Two
 // curve ends are joined when they are the *same point entity*, or two point
 // entities a `coin` (coincident) relation holds together — directly, or through
@@ -41,19 +52,21 @@
 // the geometry.** Nothing holds two edges where they pass through each other,
 // so a crossing joins nothing: no class changes, and a profile that must keep
 // it has to *materialise* it — a real point held `on` both edges, which is what
-// `pt(on(_, "l1"), on(_, "l2"))` makes, and which an extrude or revolve over a
-// crossing makes for itself before it twins anything (operations.ts), after
-// which that crossing is a held point, a T, to every later question. Never
-// this module: it journals nothing and makes nothing, and a crossing's key is
-// a place along an edge that the next drag can renumber, so no feature may
-// keep one. But the regions a drawing bounds are read off where its
-// edges are now, as the region under a click is, and a crossing bounds regions
-// just as Onshape says. So two coplanar edges that cross in both their
-// interiors — line–line, line–arc, arc–arc and whole circles, each in closed
-// form, nothing sampled — are cut there at a **virtual vertex**: a vertex that
-// is no entity, named by the edges through it. A tangency is not a crossing,
-// nor is an end resting on the other edge (that is a T if held, and nothing if
-// not), nor two edges lying along each other. A crossing within tolerance of a
+// `pt(on(_, "l1"), on(_, "l2"))` makes. Never this module: it journals nothing
+// and makes nothing, and a crossing's key is a place along an edge that the
+// next drag can renumber, so no feature may keep one. But the regions a
+// drawing bounds are read off where its edges are now, as the region under a
+// click is, and a crossing bounds regions just as Onshape says. So two
+// coplanar edges that cross in both their interiors — the kernel's curve
+// intersector says where, for any two curves — are cut there at a **virtual
+// vertex**: a vertex that is no entity, named by the edges through it. A
+// tangency is not a crossing (the kernel reports one meeting, and the
+// tangents there agree), nor is an end resting on the other edge (that is a T
+// if held, and nothing if not), nor two edges lying along each other (the
+// kernel reports an overlap: joined to each other nowhere, the two loops
+// simply overlap; in one connected piece of the drawing, the stretch they
+// share is the earlier edge's and the later is cut where it parts from it).
+// A crossing within tolerance of a
 // held cut on either edge *is* that held point — a crossing already
 // materialised is one vertex, not two — and crossings at one spot (three lines
 // through a point) are one vertex.
@@ -88,26 +101,28 @@
 // happen to lie in a plane its frame does not is not in that plane: its frame
 // says it is drawn in another, and its rim would be.
 //
-// **Minimal cycles**, found as the faces of the plane's drawing once it is cut:
-// at every vertex the pieces are put in angular order (by tangent, then
-// curvature, so an arc leaving tangent to another is ordered by which way it
-// bends), and walking each face with the interior on the left traces every
-// bounded face counter-clockwise and the unbounded one clockwise. Cut at every
-// T and crossing, no two pieces cross, so the faces are the regions the drawing
+// **The cells are the kernel's faces.** The plane's drawing, cut at every T
+// and crossing into pieces, is handed to the kernel piece by piece, each an
+// edge between two vertices (`PlaneKernel.cells`): the kernel finds the sector
+// each piece leaves its vertices by, splits the face it crosses and keeps every
+// loop, and hands back its faces — the bounded ones are the regions the drawing
 // shows: a rectangle with a line across it is two loops, a bow-tie its two
 // lobes, two crossing circles two crescents and a lens. A figure-eight is two
 // loops, two rectangles sharing an edge are two (the edge in both, and the
-// six-edge outline in neither), and an outline with an island is two. A face
-// whose walk visits a vertex twice — an annulus whose island touches its
-// outline at a point — is split there into the simple cycles it is made of.
-// Pieces on no cycle (a stray line, a bridge between two loops, a stub poking
-// past a crossing) are dropped first. A cycle enclosing no area (two lines
-// between the same two points) is not a loop.
+// six-edge outline in neither), and an outline with an island is two. Pieces
+// on no cycle (a stray line, a bridge between two loops, a stub poking past a
+// crossing) are left out first — a spur bounds nothing — and a face whose
+// outer boundary visits a vertex twice (an annulus whose island touches its
+// outline at a point) is read as the simple cycles it is made of. A cycle
+// enclosing no area (two lines between the same two points) is no face to the
+// kernel, so it is not a loop.
 //
 // **Holes are not classified here**; containment is reported. Every loop
 // carries `parent` — the smallest coplanar loop that wholly contains it — and
 // `children`, so a feature can say "a loop containing another is a face with a
-// hole" without asking the geometry again.
+// hole" without asking the geometry again. Within one connected piece of the
+// drawing the kernel's own holes say it; between pieces that do not touch, a
+// point inside the one is classified against the other's face.
 //
 // **A loop's plane** is a frame's when one lies in it (the default first, then
 // the earliest): its origin and its +x, +y and +z. Failing that, the first arc
@@ -115,13 +130,12 @@
 // normal is the one whose largest component is positive and its +u runs along
 // the first line. Members are listed **counter-clockwise about that normal**,
 // from the earliest-made member (its earliest portion, if it has several), so
-// `area` — the signed area of the members as listed, about `plane.normal` —
-// comes out positive; a caller that walks a loop backwards negates it.
+// `area` — the kernel's area of the face the members bound, read on first use
+// — comes out positive.
 //
 // **`loopAt` is the click-inside test.** The pixel's ray meets each loop's
-// plane; the hit is inside or not by winding number in that plane, with arcs
-// exact (an arc's winding about a point has a closed form, so there is no
-// resolution to choose). Among the loops hit, **the innermost wins**: a loop
+// plane; the hit is inside or not by the kernel's classification of the point
+// against the loop's face. Among the loops hit, **the innermost wins**: a loop
 // that contains another hit loop is dropped, so a click on an island picks the
 // island and not the outline around it — nearest-wins could not say this,
 // because coplanar loops tie on depth exactly. Of what remains the **nearest
@@ -138,15 +152,26 @@
 // construction circle inside it no hole. It is an ordinary entity everywhere
 // else (solved, picked, snapped to); only this question leaves it out.
 //
+// **The drawing is handed over at one size.** The kernel's tolerances are
+// fixed numbers of model units (a hundred-thousandth for its topology), so the
+// plane's drawing is scaled to a hundred units across before it is handed
+// over and the answers scaled back — the tolerance is then a fraction of the
+// drawing, as it must be for a drawing that may be millimetres or metres
+// across. Two meetings closer than `MEET` of the drawing are one; a crossing
+// within that of an end is a touch at the end.
+//
 // Loops live in a 2D or a 3D model; anything else has no planes to put them in.
 
-import { ORIGIN, entityKind, isClosedEntity, spanOf, type Model } from "./model.ts";
-import { arcSegments } from "./arcgeom.ts";
-import { curveFrame, curvePath, curvePlaneOf, framePlaneAxes, hasCurvePath } from "./curveplane.ts";
-import { areaSweep, derivs, domain, nearestParam, pointAt as pathPoint, sampleParams, type BSpline } from "./bspline.ts";
+import { ORIGIN, entityKind, isClosedEntity, spanOf, type Entity, type Model } from "./model.ts";
+import { arcPoint, arcSegments, eccentricAnomaly, frameReach, type ArcFrame } from "./arcgeom.ts";
+import { curveFrame, curvePath, curvePlaneOf, framePlaneAxes, hasCurvePath, type CurvePath } from "./curveplane.ts";
+import { domain, nurbsOf, pointAt as pathPoint, sampleParams, subCurve, type BSpline } from "./bspline.ts";
 import { frameBasis } from "./relations/refs.ts";
 import { depth, liesOn, screenToPlane, viewAxes, worldToScreen, type Plane, type View } from "./view.ts";
 import { cross3, dot3, lift3, sub3, unit3 } from "./vec3.ts";
+import type { Member, V2 } from "./solids/kernel.ts";
+import { planeKernel, type Loaded, type Piece as KernelPiece, type PieceUse } from "./solids/plane.ts";
+import { conicMember } from "./solids/profile.ts";
 
 /** The plane a loop lies in. `u × v = normal`, all unit length, three coordinates each. */
 export interface LoopPlane {
@@ -187,7 +212,11 @@ export interface Loop {
   /** Counter-clockwise about `plane.normal`, starting from the earliest-made member. */
   members: LoopMember[];
   plane: LoopPlane;
-  /** Signed area of the members as listed, about `plane.normal` — positive as listed. */
+  /**
+   * The area the members bound, about `plane.normal` — positive as listed. The
+   * kernel's, to a part in a million million, read on first use (`makeLoop`):
+   * an integration the kernel does once per loop, not once per frame.
+   */
   area: number;
   /**
    * The smallest coplanar loop that wholly contains this one, as an index into
@@ -207,21 +236,31 @@ export const PARALLEL_SINE = 1e-6;
 export const EDGE_ON_PX = 1;
 
 /**
- * Lengths below this fraction of the drawing's size are nothing: a crossing
- * this near an end is a touch at that end, a curve this near touching another
- * is tangent to it, two cuts this close are one, a point this near a boundary
- * is on it. `liesOn`'s millionth.
+ * The drawing is handed to the kernel this many units across (its box's
+ * diagonal), whatever its size in the model: the kernel's topology holds two
+ * points a hundred-thousandth of a unit apart to be one, which is then a
+ * ten-millionth of the drawing.
  */
-const LENGTH_TOL = 1e-6;
+const KERNEL_SIZE = 100;
 
-/** Two tangents this close (radians) leave a vertex in one direction, and curvature orders them. */
-const ANGLE_TIE = 1e-8;
+/**
+ * Two meetings closer than this fraction of the drawing are a touch, not a
+ * crossing (`Loaded.crossings`: a circle over a line by a billionth of the
+ * drawing touches it, by a thousandth it crosses twice), a crossing this
+ * near an end is a touch at that end, and two cuts this close on one edge
+ * are one cut — a hundred-thousandth.
+ */
+const MEET = 1e-5;
 
-/** A cycle enclosing less than this fraction of the drawing's size squared encloses nothing. */
-const AREA_TOL = 1e-9;
+/** The relative accuracy the kernel's area is asked to — a part in a million million, the most it gives. */
+const AREA_ACCURACY = 1e-12;
 
 /** What joins a crossing key's edge names. */
 const CROSSING = "×";
+
+const TAU = Math.PI * 2;
+const mod = (x: number, m: number): number => ((x % m) + m) % m;
+const dist2 = (a: V2, b: V2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /**
  * Whether a loop vertex is a crossing rather than a point entity — see the top
@@ -344,8 +383,8 @@ function collect(model: Model, classOf: Map<string, number>, only?: ReadonlySet<
       // A declared closed curve (model.ts's `EntityKindSpec`) is a closed
       // member like a circle: a loop on its own, cut by what is held on it or
       // crosses it — when it bounds anything as it stands, and is laid out by a
-      // frame or an exact B-spline (curveplane.ts) the pieces below can walk.
-      // A declared open one with a B-spline is an edge between its two ends.
+      // frame or an exact B-spline (curveplane.ts) the kernel can take. A
+      // declared open one with a B-spline is an edge between its two ends.
       const k = entityKind(e.kind);
       if (!k?.curve || !(k.bounds?.(model, e.name) ?? true)) continue;
       const laid = curveFrame(model, e) !== null || curvePath(model, e) !== null;
@@ -359,7 +398,7 @@ function collect(model: Model, classOf: Map<string, number>, only?: ReadonlySet<
       } else if (laid) {
         // A declared open curve laid out by a frame — an elliptical arc
         // (docs/plans/trim-everything.md) — is an edge between its two ends,
-        // walked as an arc is, when it sweeps anything.
+        // handed over as an arc is, when it sweeps anything.
         const ends = k.ends?.(e);
         const f = curveFrame(model, e);
         if (!ends || !f || !(f.sweep > 1e-12)) continue;
@@ -397,7 +436,10 @@ interface Group {
  * Every plane a loop could lie in: each arc's and circle's own (its frame's
  * orientation through its centre), and the plane of every pair of lines that
  * meet at a joined vertex and are not parallel — a closed polygon with any area
- * has at least one such corner — or that cross. Coplanar candidates are one plane.
+ * has at least one such corner — or that are coplanar and whose boxes overlap
+ * (three lines crossing one another bound a triangle with no joined corner at
+ * all; whether a pair really crosses is the kernel's question, asked once the
+ * plane is in hand). Coplanar candidates are one plane.
  */
 function candidatePlanes(model: Model, edges: Edge[], circles: CircleRef[]): Group[] {
   const groups: Group[] = [];
@@ -441,12 +483,8 @@ function candidatePlanes(model: Model, edges: Edge[], circles: CircleRef[]): Gro
       }
     }
   }
-  // And the plane of every pair of lines that cross: three lines crossing one
-  // another bound a triangle with no joined corner at all.
   // Asked on every hover move, so the pairs are swept along x and boxed, and a
-  // plane is built only for a pair that does cross. Measured on a hundred
-  // separate coplanar rectangles: all pairs, a plane each, took 81 ms a call;
-  // swept, 3.6 ms, against 2.8 ms before crossings were looked for at all.
+  // plane is offered only for a coplanar pair whose boxes overlap.
   const segs = edges.filter((e) => e.kind === "line").map((e) => {
     const [a, b] = e.ends.map((p) => lift3(model.coords(p)));
     return { a, b, lo: a.map((x, i) => Math.min(x, b[i])), hi: a.map((x, i) => Math.max(x, b[i])) };
@@ -460,10 +498,6 @@ function candidatePlanes(model: Model, edges: Edge[], circles: CircleRef[]): Gro
       const n = cross3(u, w);
       const len = Math.hypot(...n);
       if (!(len > PARALLEL_SINE * Math.hypot(...u) * Math.hypot(...w))) continue;
-      // a + s·u = c + t·w, solved by crossing both sides with w, then with u.
-      const ac = sub3(q.a, p.a);
-      const s = dot3(cross3(ac, w), n) / (len * len), t = dot3(cross3(ac, u), n) / (len * len);
-      if (!(s > 0 && s < 1 && t > 0 && t < 1)) continue;
       const unit = n.map((x) => x / len);
       const plane = planeThrough(p.a, unit);
       if (liesOn(plane, q.a) && liesOn(plane, q.b)) add(p.a, unit);
@@ -558,611 +592,175 @@ function orientPlane(model: Model, g: Group, lines: Edge[], curves: string[]): L
   return { origin: a, u, v: cross3(normal, u), normal, frame: null };
 }
 
-// --- flat geometry, in a plane's own coordinates ----------------------------------
-
-type P2 = [number, number];
+// --- the drawing in the kernel's coordinates ------------------------------------------
 
 /**
- * A line or arc walked in one direction, in a plane's (u, v) coordinates. An
- * arc runs from angle `t0` about `c` through the signed `sweep` (positive is
- * counter-clockwise about the plane's normal); `p` and `q` are exactly its two
- * ends at that radius, which is what keeps the area formula exact.
- *
- * **A conic is an arc with a second radius**: a declared kind whose frame
- * (curveplane.ts) has one (`ArcFrame.rv`) is laid out as `b` its semi-axis
- * across `r`'s, and `dir` the unit direction of its `r` axis in the plane, so
- * a point is `c + R(dir)·(r cos s, b sin s)` — `s` the eccentric anomaly,
- * counter-clockwise in the plane. Absent for a circle or an arc, and every
- * function below reads `rb`/`dirOf` so the two are one case.
+ * A plane's drawing as the kernel sees it: the plane's (u, v) about the
+ * drawing's own centre, scaled to `KERNEL_SIZE` across — see the top of the
+ * file — and back.
  */
-type Piece =
-  | { kind: "line"; p: P2; q: P2 }
-  | { kind: "arc"; p: P2; q: P2; c: P2; r: number; t0: number; sweep: number; b?: number; dir?: P2 }
-  /**
-   * A curve laid out by an exact B-spline (curveplane.ts's `curvePath`), flat
-   * in the plane: walked from its parameter `t0` to `t1` (either way round,
-   * `t1 < t0` walking it backwards), a closed one's parameter wrapping
-   * round its `period` — every question below answered on the curve itself:
-   * its area exactly (Green's theorem by Gauss–Legendre, ../bspline.ts), its
-   * crossings and nearest points by a fine walk refined by Newton.
-   */
-  | { kind: "path"; p: P2; q: P2; curve: BSpline; t0: number; t1: number; closed: boolean };
-
-type ArcPiece = Extract<Piece, { kind: "arc" }>;
-type PathPiece = Extract<Piece, { kind: "path" }>;
-
-/** The semi-axis across `r`: `b` for a conic, `r` for a circle. */
-const rb = (piece: ArcPiece): number => piece.b ?? piece.r;
-/** The unit direction of the `r` axis: +u for a circle. */
-const dirOf = (piece: ArcPiece): P2 => piece.dir ?? [1, 0];
-
-/** The piece's curve at parameter `s` (an angle for a circle, the eccentric anomaly for a conic). */
-function onCurve(piece: ArcPiece, s: number): P2 {
-  if (piece.b === undefined) return onCircle(piece.c, piece.r, s);
-  const [dx, dy] = dirOf(piece);
-  const [x, y] = [piece.r * Math.cos(s), piece.b * Math.sin(s)];
-  return [piece.c[0] + x * dx - y * dy, piece.c[1] + x * dy + y * dx];
-}
-
-/** `x` in the piece's own axes, each scaled to one: on the curve exactly when its length is 1. */
-function normalised(piece: ArcPiece, x: P2): P2 {
-  const [dx, dy] = dirOf(piece);
-  const [ox, oy] = [x[0] - piece.c[0], x[1] - piece.c[1]];
-  return [(ox * dx + oy * dy) / piece.r, (-ox * dy + oy * dx) / rb(piece)];
-}
-
-/** The parameter of the curve's point "toward" `x`: its angle about the centre, a conic's in its normalised axes. */
-function paramOf(piece: ArcPiece, x: P2): number {
-  if (piece.b === undefined) return Math.atan2(x[1] - piece.c[1], x[0] - piece.c[0]);
-  const [nx, ny] = normalised(piece, x);
-  return Math.atan2(ny, nx);
-}
-
-/** The same curve from `t0` through `sweep`. */
-function arcLike(piece: ArcPiece, t0: number, sweep: number): Piece {
-  const out: ArcPiece = { kind: "arc", p: [0, 0], q: [0, 0], c: piece.c, r: piece.r, t0, sweep };
-  if (piece.b !== undefined) { out.b = piece.b; out.dir = piece.dir; }
-  out.p = onCurve(out, t0);
-  out.q = onCurve(out, t0 + sweep);
-  return out;
-}
-
-const TAU = Math.PI * 2;
-/** `n` steps along a piece, as fractions from 0 to 1. */
-const arcSteps = (n: number): number[] => Array.from({ length: n + 1 }, (_, k) => k / n);
-const sub2 = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
-const wedge2 = (a: P2, b: P2): number => a[0] * b[1] - a[1] * b[0];
-const dist2 = (a: P2, b: P2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const onCircle = (c: P2, r: number, t: number): P2 => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
-const mod = (x: number, m: number): number => ((x % m) + m) % m;
-
-function arcPiece(c: P2, r: number, t0: number, sweep: number): Piece {
-  return { kind: "arc", p: onCircle(c, r, t0), q: onCircle(c, r, t0 + sweep), c, r, t0, sweep };
-}
-
-function reversed(piece: Piece): Piece {
-  if (piece.kind === "line") return { kind: "line", p: piece.q, q: piece.p };
-  if (piece.kind === "path") return { ...piece, p: piece.q, q: piece.p, t0: piece.t1, t1: piece.t0 };
-  return arcLike(piece, piece.t0 + piece.sweep, -piece.sweep);
-}
-
-/** A whole circle: its two ends are one point, and that point is no end at all. */
-const whole = (piece: Piece): boolean => (piece.kind === "arc" && Math.abs(piece.sweep) >= TAU - 1e-12)
-  || (piece.kind === "path" && piece.closed && Math.abs(piece.t1 - piece.t0) >= period(piece) * (1 - 1e-12));
-
-// --- a path's own geometry ------------------------------------------------------------
-
-/** A path's parameter range, and how long it is. */
-const span = (piece: PathPiece): [number, number] => domain(piece.curve);
-const period = (piece: PathPiece): number => { const [lo, hi] = span(piece); return hi - lo; };
-
-/** A parameter, wrapped into a closed path's range; an open one's as it is. */
-function wrapped(piece: PathPiece, u: number): number {
-  if (!piece.closed) return u;
-  const [lo] = span(piece);
-  return lo + mod(u - lo, period(piece));
-}
-
-/** The path's point at parameter `u`. */
-function onPath(piece: PathPiece, u: number): P2 {
-  const p = pathPoint(piece.curve, wrapped(piece, u));
-  return [p[0], p[1]];
-}
-
-/** The path's first and second derivatives at parameter `u`. */
-function pathDerivs(piece: PathPiece, u: number): [P2, P2] {
-  const [, d1, d2] = derivs(piece.curve, wrapped(piece, u), 2);
-  return [[d1[0], d1[1]], [d2[0], d2[1]]];
-}
-
-/** The parameter `t` of the piece's way along, as fractions of it. */
-const pathParam = (piece: PathPiece, t: number): number => piece.t0 + t * (piece.t1 - piece.t0);
-
-/** Parameters along the piece, as fractions, fine enough that a walk between them follows it. */
-function pathSteps(piece: PathPiece): number[] {
-  const spans = Math.max(1, piece.curve.ctrl.length - piece.curve.degree);
-  const frac = Math.abs(piece.t1 - piece.t0) / period(piece);
-  const n = Math.max(16, Math.ceil(64 * spans * Math.min(1, frac + 1e-9)));
-  return Array.from({ length: n + 1 }, (_, k) => k / n);
-}
-
-/** The piece's own parameter ranges, in the curve's domain and in walking order: a closed path's run across its seam is two. */
-function pathRanges(piece: PathPiece): [number, number][] {
-  const [lo, hi] = span(piece);
-  const T = hi - lo;
-  if (!piece.closed) return [[piece.t0, piece.t1]];
-  const fwd = piece.t1 >= piece.t0;
-  const [a, b] = fwd ? [piece.t0, piece.t1] : [piece.t1, piece.t0];
-  const out: [number, number][] = [];
-  // Unwrap from the first turn the range starts in.
-  let start = lo + mod(a - lo, T);
-  let left = b - a;
-  while (left > 1e-15 * T) {
-    const take = Math.min(left, hi - start);
-    out.push([start, start + take]);
-    left -= take;
-    start = lo;
-  }
-  return fwd ? out : out.reverse().map(([x, y]) => [y, x]);
-}
-
-/** Where on the piece, as a fraction of it, the curve's point nearest `x` is — or null when that is off the piece. */
-function pathFraction(piece: PathPiece, x: P2, slack = 1e-9): number | null {
-  const u = nearestParam(piece.curve, x, piece.closed);
-  const d = piece.t1 - piece.t0;
-  if (piece.closed) {
-    const along = mod(Math.sign(d || 1) * (u - piece.t0), period(piece));
-    if (whole(piece)) return along / period(piece);
-    if (along <= Math.abs(d) * (1 + slack)) return Math.min(1, along / Math.abs(d));
-    // Just short of its start, round the seam: its start.
-    if (period(piece) - along <= Math.abs(d) * slack) return 0;
-    return null;
-  }
-  const f = (u - piece.t0) / d;
-  if (f < -slack || f > 1 + slack) return null;
-  return Math.min(1, Math.max(0, f));
-}
-
-/** The piece's point nearest `x` within the piece, and how far: a walk along it, then Newton kept inside it. */
-function nearestOnPath(piece: PathPiece, x: P2): { t: number; d: number } {
-  let best = { t: 0, d: Infinity };
-  for (const t of pathSteps(piece)) {
-    const d = dist2(onPath(piece, pathParam(piece, t)), x);
-    if (d < best.d) best = { t, d };
-  }
-  let t = best.t;
-  const scale = piece.t1 - piece.t0;
-  for (let k = 0; k < 20; k++) {
-    const u = pathParam(piece, t);
-    const c = onPath(piece, u);
-    const [d1, d2] = pathDerivs(piece, u);
-    const r = sub2(c, x);
-    const g = (r[0] * d1[0] + r[1] * d1[1]) * scale;
-    const h = (d1[0] * d1[0] + d1[1] * d1[1] + r[0] * d2[0] + r[1] * d2[1]) * scale * scale;
-    if (!(h > 0)) break;
-    const next = Math.min(1, Math.max(0, t - g / h));
-    if (Math.abs(next - t) < 1e-15) { t = next; break; }
-    t = next;
-  }
-  return { t, d: dist2(onPath(piece, pathParam(piece, t)), x) };
+interface Sheet {
+  plane: LoopPlane;
+  centre: V2;
+  scale: number;
+  /** `MEET` of the drawing, in the kernel's units. */
+  tol: number;
+  local(world: number[]): V2;
+  world(p: V2): number[];
 }
 
 /** World → the plane's (u, v), measured from its origin. */
-function toPlane(plane: LoopPlane, world: number[]): P2 {
+function toPlane(plane: LoopPlane, world: number[]): V2 {
   const d = sub3(lift3(world), plane.origin);
   return [dot3(d, plane.u), dot3(d, plane.v)];
 }
 
-/** The plane's (u, v) → world. */
-function toWorld(plane: LoopPlane, [x, y]: P2): number[] {
-  return [0, 1, 2].map((i) => plane.origin[i] + x * plane.u[i] + y * plane.v[i]);
+/** A sheet about the (u, v) points the drawing reaches: `KERNEL_SIZE` across its box's diagonal. */
+function sheetOf(plane: LoopPlane, reach: readonly V2[]): Sheet {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of reach) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  if (!reach.length) { x0 = y0 = -1; x1 = y1 = 1; }
+  const size = Math.max(Math.hypot(x1 - x0, y1 - y0), 1e-9);
+  const centre: V2 = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const scale = KERNEL_SIZE / size;
+  return {
+    plane, centre, scale, tol: MEET * KERNEL_SIZE,
+    local(world) { const [u, v] = toPlane(plane, world); return [(u - centre[0]) * scale, (v - centre[1]) * scale]; },
+    world([x, y]) {
+      const u = x / scale + centre[0], v = y / scale + centre[1];
+      return [0, 1, 2].map((i) => plane.origin[i] + u * plane.u[i] + v * plane.v[i]);
+    },
+  };
 }
 
 /**
- * A line, arc or circle in its own direction, flat in `plane`. An arc or
- * circle is laid out by `curveFrame` — the very curve that is drawn — so its
- * sense in the plane is its frame normal's side of the plane's, and it starts
- * where it is drawn from: an arc at its start, a circle at its frame's +x. That
- * start is what a member's `span` is measured from, so the span means the same
- * here, in `faces.ts`'s outline and to anything else that reads it.
+ * How an entity is laid out for the kernel, in its own direction: the world
+ * point a fraction of the way along it (a line from its first point, an arc
+ * from its start, a circle from its frame's +x, a B-spline along its
+ * parameter), the fraction a world point on it is at, and the kernel curve
+ * for a part of it between two fractions. The definitions are the entities'
+ * own (arcgeom.ts, bspline.ts); the kernel is asked everything about them.
  */
-function pieceOf(model: Model, name: string, plane: LoopPlane): Piece {
-  const e = model.entities.get(name)!;
-  if (e.kind === "line") return { kind: "line", p: toPlane(plane, model.coords(e.refs[0])), q: toPlane(plane, model.coords(e.refs[1])) };
-  const path = curvePath(model, e);
-  if (path) {
-    // Its control points laid flat in the plane: the same curve, since a
-    // B-spline's points are affine in its control points. In its own
-    // direction, from the start of its parameter — what a span measures.
-    const curve: BSpline = { ...path.curve, ctrl: path.curve.ctrl.map((c) => toPlane(plane, c)) };
-    const [lo, hi] = domain(curve);
-    const flat: PathPiece = { kind: "path", p: [0, 0], q: [0, 0], curve, t0: lo, t1: hi, closed: path.closed };
-    flat.p = onPath(flat, lo);
-    flat.q = path.closed ? flat.p : onPath(flat, hi);
-    return flat;
-  }
-  const f = curveFrame(model, e)!;
-  const c = toPlane(plane, f.center);
-  const side = dot3(f.normal, plane.normal) < 0 ? -1 : 1;
-  if (f.rv !== undefined) {
-    // A conic (its frame has a second radius): from the end of its first axis,
-    // its own way round: the plane's way when its normal
-    // agrees, the other when not — so a span means the same fraction of the
-    // curve here as it does in faces.ts's outline.
-    const m = toPlane(plane, [0, 1, 2].map((i) => f.center[i] + f.u[i]));
-    const len = Math.hypot(m[0] - c[0], m[1] - c[1]);
-    const dir: P2 = [(m[0] - c[0]) / len, (m[1] - c[1]) / len];
-    // An elliptical arc from its own start through its own sweep (`ArcFrame.t0`).
-    return arcLike({ kind: "arc", p: c, q: c, c, r: f.r, t0: 0, sweep: 0, b: f.rv ?? f.r, dir },
-      side * (f.t0 ?? 0), side * (isClosedEntity(e) ? TAU : f.sweep));
-  }
-  const s = toPlane(plane, [0, 1, 2].map((i) => f.center[i] + f.r * f.u[i]));
-  return arcPiece(c, f.r, Math.atan2(s[1] - c[1], s[0] - c[0]), side * (e.kind === "circle" ? TAU : f.sweep));
+interface Layout {
+  closed: boolean;
+  point(f: number): number[];
+  /** The fraction a world point on it is at; absent for a B-spline, whose parameter is the kernel's to find (`Loaded.nearest`). */
+  fraction?(world: number[]): number;
+  /**
+   * The part from `f0` to `f1` (own direction, `f1` past 1 round a closed
+   * one's seam) as a kernel curve in the sheet's coordinates, and whether that
+   * curve runs the other way from the entity (an arc drawn clockwise about the
+   * plane's normal: the kernel's arc is counter-clockwise).
+   */
+  piece(sheet: Sheet, f0: number, f1: number): { member: Member; flip: boolean } | null;
+  /** The (u, v) the entity reaches, for the sheet's size. */
+  reach(plane: LoopPlane): V2[];
 }
 
-/** The piece's point a fraction `t` of the way along it. */
-function pointAt(piece: Piece, t: number): P2 {
-  if (piece.kind === "line") return [piece.p[0] + t * (piece.q[0] - piece.p[0]), piece.p[1] + t * (piece.q[1] - piece.p[1])];
-  if (piece.kind === "path") return onPath(piece, pathParam(piece, t));
-  return onCurve(piece, piece.t0 + t * piece.sweep);
-}
-
-/**
- * The part of a piece from fraction `a` to fraction `b` of it, `a < b`, in its
- * own direction — `b` past 1 runs on round a whole circle. Its ends are the
- * piece's own ends exactly where they coincide, so an uncut end joins as it
- * always did.
- */
-function slice(piece: Piece, a: number, b: number): Piece {
-  if (piece.kind === "arc") return arcLike(piece, piece.t0 + a * piece.sweep, (b - a) * piece.sweep);
-  if (piece.kind === "path") {
+function layoutOf(model: Model, e: Entity): Layout | null {
+  if (e.kind === "line") {
+    const [a, b] = [lift3(model.coords(e.refs[0])), lift3(model.coords(e.refs[1]))];
+    const d = sub3(b, a);
+    const len2 = dot3(d, d);
     return {
-      ...piece, t0: pathParam(piece, a), t1: pathParam(piece, b),
-      p: a === 0 ? piece.p : pointAt(piece, a), q: b === 1 ? piece.q : pointAt(piece, b),
+      closed: false,
+      point: (f) => a.map((x, i) => x + f * d[i]),
+      fraction: (w) => (len2 > 0 ? dot3(sub3(lift3(w), a), d) / len2 : 0),
+      piece: (sheet, f0, f1) => {
+        const from = sheet.local(a.map((x, i) => x + f0 * d[i])), to = sheet.local(a.map((x, i) => x + f1 * d[i]));
+        return dist2(from, to) > sheet.tol ? { member: { kind: "line", from, to }, flip: false } : null;
+      },
+      reach: (plane) => [toPlane(plane, a), toPlane(plane, b)],
     };
   }
-  return { kind: "line", p: a === 0 ? piece.p : pointAt(piece, a), q: b === 1 ? piece.q : pointAt(piece, b) };
+  const path = curvePath(model, e);
+  if (path) return pathLayout(path);
+  const f = curveFrame(model, e);
+  if (!f) return null;
+  return frameLayout(f, isClosedEntity(e));
 }
 
-/**
- * How far along the piece the point of it nearest `x` is, as a fraction — a
- * line's foot of the perpendicular, an arc's angle about its centre. Null
- * when that is off the piece: past a line's ends, outside an arc's sweep. A
- * whole circle's answer is in [0, 1).
- */
-function fractionAlong(piece: Piece, x: P2): number | null {
-  if (piece.kind === "path") return pathFraction(piece, x);
-  if (piece.kind === "line") {
-    const d = sub2(piece.q, piece.p);
-    const t = ((x[0] - piece.p[0]) * d[0] + (x[1] - piece.p[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]);
-    return t >= 0 && t <= 1 ? t : null;
-  }
-  const t = paramOf(piece, x);
-  const along = mod(piece.sweep >= 0 ? t - piece.t0 : piece.t0 - t, TAU);
-  if (whole(piece)) return along / TAU;
-  return along <= Math.abs(piece.sweep) ? along / Math.abs(piece.sweep) : null;
-}
-
-/**
- * ½∮(x dy − y dx) along the piece — Green's theorem, closed form for a line, an
- * arc and a conic's arc alike: about its centre a conic sweeps `r·b` per
- * unit of its parameter as a circle sweeps `r²`, and the centre's own share is
- * the chord's wedge with it.
- */
-function pieceArea(piece: Piece): number {
-  if (piece.kind === "line") return wedge2(piece.p, piece.q) / 2;
-  if (piece.kind === "path") return pathRanges(piece).reduce((s, [a, b]) => s + areaSweep(piece.curve, a, b), 0);
-  return (wedge2(piece.c, sub2(piece.q, piece.p)) + piece.r * rb(piece) * piece.sweep) / 2;
-}
-
-/** The piece's direction where it starts. */
-function startTangent(piece: Piece): P2 {
-  if (piece.kind === "line") return sub2(piece.q, piece.p);
-  if (piece.kind === "path") {
-    const [d] = pathDerivs(piece, piece.t0);
-    const s = Math.sign(piece.t1 - piece.t0) || 1;
-    return [s * d[0], s * d[1]];
-  }
-  const s = Math.sign(piece.sweep);
-  if (piece.b === undefined) return [-s * Math.sin(piece.t0), s * Math.cos(piece.t0)];
-  const [dx, dy] = dirOf(piece);
-  const [x, y] = [-piece.r * Math.sin(piece.t0), piece.b * Math.cos(piece.t0)];
-  return [s * (x * dx - y * dy), s * (x * dy + y * dx)];
-}
-
-/** Signed curvature where the piece starts: positive turns left (counter-clockwise), a line is zero. */
-function curvature(piece: Piece): number {
-  if (piece.kind === "line") return 0;
-  if (piece.kind === "path") {
-    // Walking it backwards turns the other way: the first derivative's sign flips, the second's does not.
-    const [d1, d2] = pathDerivs(piece, piece.t0);
-    const speed = Math.hypot(d1[0], d1[1]);
-    return speed > 0 ? (Math.sign(piece.t1 - piece.t0) || 1) * wedge2(d1, d2) / (speed * speed * speed) : 0;
-  }
-  if (piece.b === undefined) return Math.sign(piece.sweep) / piece.r;
-  const [a, b, t] = [piece.r, piece.b, piece.t0];
-  return Math.sign(piece.sweep) * (a * b) / Math.pow(a * a * Math.sin(t) ** 2 + b * b * Math.cos(t) ** 2, 1.5);
-}
-
-/** Whether a point of the piece's circle is inside its sweep, clear of both ends — a whole circle has none. */
-function withinArc(piece: Extract<Piece, { kind: "arc" }>, x: P2, tol: number): boolean {
-  if (whole(piece)) return true;
-  const t = paramOf(piece, x);
-  const along = mod(piece.sweep >= 0 ? t - piece.t0 : piece.t0 - t, TAU);
-  return along <= Math.abs(piece.sweep) && dist2(x, piece.p) > tol && dist2(x, piece.q) > tol;
-}
-
-/** Whether a point of a segment is strictly inside it, clear of both ends. */
-function withinSegment(a: P2, b: P2, x: P2, tol: number): boolean {
-  const d = sub2(b, a);
-  const t = ((x[0] - a[0]) * d[0] + (x[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]);
-  return t > 0 && t < 1 && dist2(x, a) > tol && dist2(x, b) > tol;
-}
-
-/**
- * Where the segment a–b's line meets the circle, as two points — none for a
- * miss or a tangency. Tangent means the line passes within `tol` of touching:
- * measured as a distance, not as how far apart the two roots are, because a
- * tangency solved to a residual δ has roots √δ apart — far past any tolerance
- * a length can have — and would come back as a crossing.
- */
-function lineCircle(a: P2, b: P2, c: P2, r: number, tol: number): P2[] {
-  const d = sub2(b, a);
-  const len = Math.hypot(d[0], d[1]);
-  if (!(len > 0)) return [];
-  const u: P2 = [d[0] / len, d[1] / len];
-  const off = sub2(c, a);
-  const along = off[0] * u[0] + off[1] * u[1];
-  const across = wedge2(u, off);
-  if (Math.abs(across) >= r - tol) return [];
-  const half = Math.sqrt(r * r - across * across);
-  return [along - half, along + half].map((s) => [a[0] + s * u[0], a[1] + s * u[1]]);
-}
-
-/**
- * Where two circles meet, as two points — none for a miss, a tangency (within
- * `tol` of touching, outside or in, measured as `lineCircle` measures it), or
- * the same circle.
- */
-function circleCircle(c1: P2, r1: number, c2: P2, r2: number, tol: number): P2[] {
-  const d = dist2(c1, c2);
-  if (d <= tol || d >= r1 + r2 - tol || d <= Math.abs(r1 - r2) + tol) return [];
-  const h = (d * d + r1 * r1 - r2 * r2) / (2 * d);
-  const k2 = r1 * r1 - h * h;
-  if (k2 <= 0) return [];
-  const k = Math.sqrt(k2);
-  const [ux, uy] = [(c2[0] - c1[0]) / d, (c2[1] - c1[1]) / d];
-  const m: P2 = [c1[0] + h * ux, c1[1] + h * uy];
-  return [[m[0] - k * uy, m[1] + k * ux], [m[0] + k * uy, m[1] - k * ux]];
-}
-
-/**
- * Where two pieces **cross**: pass through each other at a point clear of
- * every end of both. A touch is not a crossing — two pieces meeting at an end,
- * an end resting on the other piece (a T), a tangency, or two lines lying
- * along each other — and none of them bounds a region the other does not. Two
- * lines cross only when each one's ends lie clear of the other's line on
- * opposite sides: so a pair lying along each other, near enough, never cross
- * at whatever point noise in their directions would put it.
- */
-function crossings(e: Piece, f: Piece, tol: number): P2[] {
-  if (e.kind === "path" || f.kind === "path") return pathCrossings(e, f, tol);
-  if (e.kind === "line" && f.kind === "line") {
-    const side = (a: P2, b: P2, x: P2) => wedge2(sub2(b, a), sub2(x, a)) / dist2(a, b);
-    const straddles = (a: P2, b: P2, x: P2, y: P2) => {
-      const [sx, sy] = [side(a, b, x), side(a, b, y)];
-      return (sx > tol && sy < -tol) || (sx < -tol && sy > tol);
-    };
-    if (!straddles(e.p, e.q, f.p, f.q) || !straddles(f.p, f.q, e.p, e.q)) return [];
-    const u = sub2(e.q, e.p), v = sub2(f.q, f.p);
-    const t = wedge2(sub2(f.p, e.p), v) / wedge2(u, v);
-    const x: P2 = [e.p[0] + t * u[0], e.p[1] + t * u[1]];
-    return withinSegment(e.p, e.q, x, tol) && withinSegment(f.p, f.q, x, tol) ? [x] : [];
-  }
-  if (e.kind === "arc" && f.kind === "line") return crossings(f, e, tol);
-  if (e.kind === "line" && f.kind === "arc") {
-    return lineConic(e.p, e.q, f, tol).filter((x) => withinSegment(e.p, e.q, x, tol) && withinArc(f, x, tol));
-  }
-  const [a, b] = [e as Extract<Piece, { kind: "arc" }>, f as Extract<Piece, { kind: "arc" }>];
-  if (a.b !== undefined || b.b !== undefined) return conicConic(a, b, tol).filter((x) => withinArc(a, x, tol) && withinArc(b, x, tol));
-  return circleCircle(a.c, a.r, b.c, b.r, tol).filter((x) => withinArc(a, x, tol) && withinArc(b, x, tol));
-}
-
-/**
- * Where a path crosses another piece, of any kind — none of which has a closed
- * form with a B-spline. Both walked as fine polylines (`pathSteps`; a line is
- * its own); where two of their segments cross, the crossing is refined by
- * Newton on the two exact curves, `A(s) = B(t)`. Kept when it is clear of
- * every end of both and is a **crossing**: the first piece passes from one side
- * of the second to the other there, read against the second's tangent a short
- * step either way — so a tangency, which changes no side, is no crossing, as
- * everywhere here. Crossings within `tol` of one another are one.
- */
-function pathCrossings(e: Piece, f: Piece, tol: number): P2[] {
-  const steps = (p: Piece) => (p.kind === "line" ? [0, 1] : p.kind === "path" ? pathSteps(p)
-    : arcSteps(Math.max(16, Math.ceil(Math.abs(p.sweep) / (TAU / 256)))));
-  const [se, sf] = [steps(e), steps(f)];
-  const [pe, pf] = [se.map((t) => pointAt(e, t)), sf.map((t) => pointAt(f, t))];
-  const tangent = (p: Piece, t: number): P2 => {
-    if (p.kind === "line") return sub2(p.q, p.p);
-    if (p.kind === "path") { const [d] = pathDerivs(p, pathParam(p, t)); const k = p.t1 - p.t0; return [d[0] * k, d[1] * k]; }
-    const a = p.t0 + t * p.sweep;
-    if (p.b === undefined) return [-p.r * Math.sin(a) * p.sweep, p.r * Math.cos(a) * p.sweep];
-    const [dx, dy] = dirOf(p);
-    const [x, y] = [-p.r * Math.sin(a) * p.sweep, p.b * Math.cos(a) * p.sweep];
-    return [x * dx - y * dy, x * dy + y * dx];
-  };
-  const out: P2[] = [];
-  for (let i = 0; i + 1 < pe.length; i++) {
-    const [a, b] = [pe[i], pe[i + 1]];
-    const lo = [Math.min(a[0], b[0]) - tol, Math.min(a[1], b[1]) - tol];
-    const hi = [Math.max(a[0], b[0]) + tol, Math.max(a[1], b[1]) + tol];
-    for (let j = 0; j + 1 < pf.length; j++) {
-      const [c, d] = [pf[j], pf[j + 1]];
-      if (Math.max(c[0], d[0]) < lo[0] || Math.min(c[0], d[0]) > hi[0] || Math.max(c[1], d[1]) < lo[1] || Math.min(c[1], d[1]) > hi[1]) continue;
-      const u = sub2(b, a), v = sub2(d, c);
-      const den = wedge2(u, v);
-      if (Math.abs(den) < 1e-300) continue;
-      const w = sub2(c, a);
-      const s0 = wedge2(w, v) / den, t0 = wedge2(w, u) / den;
-      if (s0 < -0.5 || s0 > 1.5 || t0 < -0.5 || t0 > 1.5) continue;
-      // Newton on A(s) − B(t) = 0, from where the two segments cross.
-      let s = se[i] + s0 * (se[i + 1] - se[i]);
-      let t = sf[j] + t0 * (sf[j + 1] - sf[j]);
-      for (let k = 0; k < 30; k++) {
-        const r = sub2(pointAt(e, s), pointAt(f, t));
-        const [A, B] = [tangent(e, s), tangent(f, t)];
-        const det = -A[0] * B[1] + A[1] * B[0];
-        if (Math.abs(det) < 1e-300) break;
-        const ds = (-r[0] * -B[1] - -r[1] * -B[0]) / det;
-        const dt = (A[0] * -r[1] - A[1] * -r[0]) / det;
-        s += ds; t += dt;
-        if (Math.abs(ds) + Math.abs(dt) < 1e-15) break;
+/** A curve laid out by a frame — a circle, an arc, a conic with a second radius or a part of one: its frame's own parameter, the angle (a conic's eccentric anomaly) from its start. */
+function frameLayout(f: ArcFrame, closed: boolean): Layout {
+  const sweep = closed ? TAU : f.sweep;
+  const t0 = f.t0 ?? 0;
+  const conic = f.rv !== undefined && f.rv !== f.r;
+  return {
+    closed,
+    point: (fr) => arcPoint(f, fr * sweep),
+    fraction: (w) => {
+      // The angle from the start, into [0, 1) — a closed curve's is taken round.
+      const t = mod(eccentricAnomaly(f, w) - t0, TAU);
+      return closed ? t / TAU : Math.min(1, t / sweep);
+    },
+    piece: (sheet, f0, f1) => {
+      const c = sheet.local(f.center);
+      // The frame's axes as unit directions in the sheet (a similarity keeps them square and equal).
+      const dir = (axis: number[]): V2 => {
+        const q = sheet.local(f.center.map((x, i) => x + axis[i]));
+        const [x, y] = [q[0] - c[0], q[1] - c[1]];
+        const len = Math.hypot(x, y) || 1;
+        return [x / len, y / len];
+      };
+      const [dx, dy] = dir(f.u);
+      const vy = dir(f.v);
+      // Which way the entity turns in the plane: its own normal's side of the plane's.
+      const side = dot3(f.normal, sheet.plane.normal) < 0 ? -1 : 1;
+      if (conic) {
+        // The exact rational pieces of the conic between the two anomalies,
+        // run the entity's own way, its axes as they land in the plane.
+        const a = f.r * sheet.scale, b = f.rv! * sheet.scale;
+        const member = conicMember(c, [dx, dy], vy, a, b, t0 + f0 * sweep, t0 + f1 * sweep);
+        return { member, flip: false };
       }
-      if (!(s >= 0 && s <= 1 && t >= 0 && t <= 1)) continue;
-      const x = pointAt(e, s);
-      if (dist2(x, pointAt(f, t)) > tol) continue;
-      if (!whole(e) && (dist2(x, e.p) <= tol || dist2(x, e.q) <= tol)) continue;
-      if (!whole(f) && (dist2(x, f.p) <= tol || dist2(x, f.q) <= tol)) continue;
-      // A crossing, not a touch: e is on opposite sides of f's tangent either side of it.
-      const T = tangent(f, t);
-      const step = Math.min(1e-3, 0.25 * Math.max(se[i + 1] - se[i], 1e-6));
-      const side = (q: number) => wedge2(T, sub2(pointAt(e, Math.min(1, Math.max(0, q))), x));
-      const [l, r] = [side(s - step), side(s + step)];
-      const scale = Math.hypot(T[0], T[1]) * tol;
-      if (!((l > scale && r < -scale) || (l < -scale && r > scale))) continue;
-      if (!out.some((y) => dist2(x, y) <= tol)) out.push(x);
-    }
-  }
-  return out;
-}
-
-/**
- * Where the segment a–b's line meets a circle or a conic: `lineCircle` in
- * the conic's own axes scaled to one — an affine map, so a line stays a line
- * and the conic becomes the unit circle — mapped back. The tangency
- * tolerance is scaled by the shorter semi-axis, the most a length shrinks.
- */
-function lineConic(a: P2, b: P2, piece: ArcPiece, tol: number): P2[] {
-  if (piece.b === undefined) return lineCircle(a, b, piece.c, piece.r, tol);
-  const [A, B] = [normalised(piece, a), normalised(piece, b)];
-  return lineCircle(A, B, [0, 0], 1, tol / Math.min(piece.r, piece.b)).map(([x, y]) => onCurve(piece, Math.atan2(y, x)));
-}
-
-/**
- * Where two curves at least one of which is a conic with two radii cross — the one pair
- * with no closed form (a quartic). Found by walking the first's whole curve in
- * small steps for a change of side of the second (inside its normalised unit
- * circle or out), and halving each step that changes to the crossing. A
- * tangency changes no side, so it is no crossing, as everywhere here; two
- * crossings closer than a step apart would be missed, which at 720 steps round
- * is two curves all but tangent.
- */
-function conicConic(e: ArcPiece, f: ArcPiece, tol: number): P2[] {
-  const STEPS = 720;
-  const side = (s: number) => Math.hypot(...normalised(f, onCurve(e, s))) - 1;
-  const out: P2[] = [];
-  let [s0, g0] = [0, side(0)];
-  for (let k = 1; k <= STEPS; k++) {
-    const s1 = (TAU * k) / STEPS, g1 = side(s1);
-    if ((g0 < 0) !== (g1 < 0)) {
-      let [lo, hi, glo] = [s0, s1, g0];
-      for (let i = 0; i < 60; i++) {
-        const mid = (lo + hi) / 2, gm = side(mid);
-        if ((gm < 0) === (glo < 0)) { lo = mid; glo = gm; } else hi = mid;
-      }
-      const x = onCurve(e, (lo + hi) / 2);
-      if (!out.some((y) => dist2(x, y) <= tol)) out.push(x);
-    }
-    [s0, g0] = [s1, g1];
-  }
-  return out;
-}
-
-/**
- * How far round `x` the piece turns, as seen from `x`: the angle from its start
- * to its end. A line, or an arc whose circle `x` is outside, turns less than a
- * half-turn and the plain signed angle is the answer. Seen from inside its
- * circle an arc turns monotonically its own way, so the same angle is taken
- * the long way round when it has to be — and a whole circle is a whole turn.
- */
-function turnAbout(piece: Piece, x: P2): number {
-  if (piece.kind === "path") {
-    // A fine walk along it, each step's turn about x small and signed.
-    let sum = 0;
-    let prev = sub2(piece.p, x);
-    for (const t of pathSteps(piece).slice(1)) {
-      const next = sub2(pointAt(piece, t), x);
-      sum += Math.atan2(wedge2(prev, next), prev[0] * next[0] + prev[1] * next[1]);
-      prev = next;
-    }
-    return sum;
-  }
-  const a = sub2(piece.p, x), b = sub2(piece.q, x);
-  const base = Math.atan2(wedge2(a, b), a[0] * b[0] + a[1] * b[1]);
-  if (piece.kind === "line" || Math.hypot(...normalised(piece, x)) >= 1) return base;
-  if (whole(piece)) return Math.sign(piece.sweep) * TAU;
-  if (piece.sweep > 0 && base < 0) return base + TAU;
-  if (piece.sweep < 0 && base > 0) return base - TAU;
-  return base;
-}
-
-/** Inside a closed outline: a non-zero winding number. */
-function inside(outline: Piece[], x: P2): boolean {
-  return Math.abs(outline.reduce((s, piece) => s + turnAbout(piece, x), 0)) > Math.PI;
-}
-
-/** The shortest distance from `x` to the piece. */
-function distanceTo(piece: Piece, x: P2): number {
-  if (piece.kind === "path") return nearestOnPath(piece, x).d;
-  if (piece.kind === "line") {
-    const d = sub2(piece.q, piece.p);
-    const len2 = d[0] * d[0] + d[1] * d[1];
-    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x[0] - piece.p[0]) * d[0] + (x[1] - piece.p[1]) * d[1]) / len2)) : 0;
-    return dist2(x, [piece.p[0] + t * d[0], piece.p[1] + t * d[1]]);
-  }
-  if (piece.b !== undefined) {
-    // A conic's nearest point has no closed form: a fine walk along it, as
-    // drawn, is near enough for the one question asked of this — is a point on
-    // the outline, to a millionth of the drawing.
-    const n = 720;
-    let best = Infinity;
-    for (let k = 0; k <= n; k++) best = Math.min(best, dist2(x, pointAt(piece, k / n)));
-    return best;
-  }
-  const t = Math.atan2(x[1] - piece.c[1], x[0] - piece.c[0]);
-  const along = mod(piece.sweep >= 0 ? t - piece.t0 : piece.t0 - t, TAU);
-  if (along <= Math.abs(piece.sweep)) return Math.abs(dist2(x, piece.c) - piece.r);
-  return Math.min(dist2(x, piece.p), dist2(x, piece.q));
-}
-
-/** The piece's halfway point. */
-function midpoint(piece: Piece): P2 {
-  if (piece.kind === "line") return [(piece.p[0] + piece.q[0]) / 2, (piece.p[1] + piece.q[1]) / 2];
-  if (piece.kind === "path") return pointAt(piece, 0.5);
-  return onCurve(piece, piece.t0 + piece.sweep / 2);
-}
-
-interface Box { x0: number; y0: number; x1: number; y1: number }
-
-/** A box round the pieces — an arc's whole circle, which is generous and is all a prefilter needs. */
-function boxOf(pieces: Piece[]): Box {
-  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  const grow = ([x, y]: P2, r = 0) => {
-    b.x0 = Math.min(b.x0, x - r); b.y0 = Math.min(b.y0, y - r);
-    b.x1 = Math.max(b.x1, x + r); b.y1 = Math.max(b.y1, y + r);
+      const r = f.r * sheet.scale;
+      if (r <= sheet.tol) return null;
+      // A whole turn is the kernel's own circle (an arc of 360° it refuses);
+      // its direction is no one's, so only the questions asked of whole
+      // curves — a box, a meeting — take it.
+      if (closed && f0 === 0 && f1 === 1) return { member: { kind: "circle", centre: c, radius: r }, flip: false };
+      const deg = 180 / Math.PI;
+      const start = Math.atan2(dy, dx) * deg;
+      // The kernel's arc runs counter-clockwise from `start` to `end`: the
+      // entity's own way when its normal is the plane's, else the reverse —
+      // and its angles within a turn of zero, which is all it takes: the
+      // start brought into (−360, 0], the end at most a turn past it.
+      let [a0, a1] = side > 0 ? [start + (t0 + f0 * sweep) * deg, start + (t0 + f1 * sweep) * deg]
+        : [start - (t0 + f1 * sweep) * deg, start - (t0 + f0 * sweep) * deg];
+      const turn = Math.ceil(a0 / 360) * 360;
+      [a0, a1] = [a0 - turn, a1 - turn];
+      return { member: { kind: "arc", centre: c, radius: r, start: a0, end: a1 }, flip: side < 0 };
+    },
+    reach: (plane) => {
+      const c = toPlane(plane, f.center);
+      const r = frameReach(f);
+      return [[c[0] - r, c[1] - r], [c[0] + r, c[1] + r]];
+    },
   };
-  for (const piece of pieces) {
-    grow(piece.p); grow(piece.q);
-    if (piece.kind === "arc") grow(piece.c, Math.max(piece.r, rb(piece)));
-    // A B-spline lies in its control points' hull: all of them, generous for a part of one.
-    if (piece.kind === "path") for (const c of piece.curve.ctrl) grow([c[0], c[1]]);
-  }
-  return b;
 }
 
-const overlaps = (a: Box, b: Box, tol: number): boolean =>
-  a.x0 <= b.x1 + tol && b.x0 <= a.x1 + tol && a.y0 <= b.y1 + tol && b.y0 <= a.y1 + tol;
+/** A curve laid out by an exact B-spline: its own parameter, as a fraction of its range. */
+function pathLayout(path: CurvePath): Layout {
+  const curve = path.curve;
+  const [lo, hi] = domain(curve);
+  const L = hi - lo;
+  return {
+    closed: path.closed,
+    point: (f) => pathPoint(curve, lo + mod(f, 1 + 1e-15) * L),
+    piece: (sheet, f0, f1) => {
+      // The part as a clamped sub-curve of the same B-spline, its control
+      // points laid flat in the sheet (a B-spline's points are affine in its
+      // control points, and the sheet is a similarity).
+      const flat: BSpline = { ...curve, ctrl: curve.ctrl.map((c) => sheet.local(c)) };
+      // Never past the seam: a wrapped span is handed over in two (`memberCurves`).
+      const [a, b] = [lo + Math.min(f0, 1) * L, lo + Math.min(f1, 1) * L];
+      if (!(b > a)) return null;
+      const n = nurbsOf(subCurve(flat, a, b));
+      return { member: { kind: "nurbs", degree: n.degree, knots: n.knots, mults: n.mults, points: n.points.map((p): [number, number, number] => [p[0], p[1], 1]) }, flip: false };
+    },
+    reach: (plane) => curve.ctrl.map((c) => toPlane(plane, c)),
+  };
+}
 
 // --- cutting at Ts and crossings ---------------------------------------------------
 
@@ -1200,70 +798,96 @@ export function heldOnCurves(model: Model): Held[] {
   return out;
 }
 
-/** A line, arc or circle of one plane's drawing, flat, and where it is cut. */
+/** A line, arc or circle of one plane's drawing, and where it is cut. */
 interface Source {
   name: string;
-  kind: "line" | "arc" | "circle";
   /** Creation order — what "earliest" means everywhere below. */
   order: number;
-  /** In the entity's own direction. */
-  piece: Piece;
-  /** A line's or arc's two ends: their names, and their joined classes. Null for a circle. */
+  layout: Layout;
+  /** Its index among the whole curves loaded into the kernel. */
+  curve: number;
+  /** A line's or arc's two ends: their names, and their joined classes. Null for a closed curve. */
   ends: [string, string] | null;
   at: [number, number] | null;
   cuts: Cut[];
-  /** How many parts the cuts make of it — what says a run of them is the whole entity. 0 for an uncut circle. */
+  /** How many parts the cuts make of it — what says a run of them is the whole entity. */
   parts: number;
+  /**
+   * The stretches of it that lie along an earlier curve (the kernel reports
+   * an overlap), as fractions: no part of the drawing's faces, since the
+   * earlier curve is already there. It is cut where each stretch ends.
+   */
+  dropped: [number, number][];
 }
 
 /** Where a source is cut. */
 interface Cut {
   /** How far along the source, as a fraction of it in its own direction. */
   t: number;
-  /** The source's own point there, flat. */
-  x: P2;
+  /** The source's own point there, in the sheet. */
+  x: V2;
   /** The vertex: a joined class, or a crossing, numbered from the first number no class has. */
   v: number;
-  /** The held point's name; a crossing's key, once every crossing is known. */
+  /** The held point's name; a crossing's key, once every crossing is known; null for a closed curve's own seam. */
   name: string | null;
 }
 
 /** One part of a source, between consecutive cuts or its ends: an edge of the cut drawing. */
 interface Part {
   src: Source;
-  /** Which part, counting along the source's own direction — from its start, or a circle's first cut. */
+  /** Which part, counting along the source's own direction — from its start, or a closed curve's first cut. */
   k: number;
-  /** From and to, as fractions of the source; `t1` passes 1 on the part of a circle across its seam. */
+  /** From and to, as fractions of the source; `t1` passes 1 on the part of a closed curve across its seam. */
   t0: number;
   t1: number;
   /** The vertices it runs between, in the source's direction, and their names. */
   at: [number, number];
-  names: [string, string];
-  /** In the source's direction. */
-  piece: Piece;
+  names: [string | null, string | null];
+  /** Its two ends in the sheet. */
+  x0: V2;
+  x1: V2;
 }
 
 /**
  * The plane's drawing cut at every held point and every crossing — see the
- * top of the file — as its parts. An uncut line or arc is one part, the very
- * piece it was; an uncut circle is no part at all (it is a loop on its own,
- * and is found as one).
+ * top of the file — as its parts. An uncut line or arc is one part; a closed
+ * curve is cut at its seam and halfway round besides, since the kernel takes
+ * no edge that is a whole turn, and a run of its parts is still read as the
+ * whole entity.
  */
-function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Held[],
-                    classOf: Map<string, number>, tol: number, cutCrossings = true): Part[] {
+function cutDrawing(model: Model, sheet: Sheet, sources: Source[], held: Held[], classOf: Map<string, number>,
+                    loaded: Loaded, cutCrossings: boolean): Part[] {
+  const tol = sheet.tol;
   const byName = new Map(sources.map((s) => [s.name, s]));
-  const near = (s: Source, x: P2) => s.cuts.find((c) => dist2(c.x, x) <= tol);
-  const nearEnd = (s: Source, x: P2) => s.kind !== "circle" && (dist2(x, s.piece.p) <= tol || dist2(x, s.piece.q) <= tol);
+  const near = (s: Source, x: V2) => s.cuts.find((c) => dist2(c.x, x) <= tol);
+  const endOf = (s: Source, k: 0 | 1): V2 => sheet.local(s.layout.point(k));
+  const nearEnd = (s: Source, x: V2) => !s.layout.closed && (dist2(x, endOf(s, 0)) <= tol || dist2(x, endOf(s, 1)) <= tol);
+  /** The fraction of `s` a sheet point on it is at: a B-spline's by the kernel's parameter, the rest by their own frames. */
+  const fractionAt = (s: Source, x: V2): number => {
+    if (!s.layout.fraction) {
+      const { t } = loaded.nearest(s.curve, x);
+      const [lo, hi] = loaded.interval(s.curve);
+      return hi > lo ? Math.min(1, Math.max(0, (t - lo) / (hi - lo))) : 0;
+    }
+    return s.layout.fraction(sheet.world(x));
+  };
 
+  // A vertex at a joined class is named by the point held there, else by the
+  // class's first point: a class a cut lands on without a relation holding a
+  // point on the curve — where a later curve parts from one it lay along.
+  const pointOfClass = new Map<number, string>();
+  for (const [point, v] of classOf) if (!pointOfClass.has(v)) pointOfClass.set(v, point);
   // Ts first, so a crossing at a held point finds it there.
   const heldName = new Map<number, string>();
   for (const { point, curve } of held) {
     const s = byName.get(curve);
     const v = classOf.get(point);
     if (!s || v === undefined || s.at?.includes(v)) continue;
-    const t = fractionAlong(s.piece, toPlane(plane, model.coords(point)));
-    if (t === null) continue;
-    const x = pointAt(s.piece, t);
+    const x = sheet.local(model.coords(point));
+    // On the curve, within the edge: the kernel's nearest point says both.
+    const { d } = loaded.nearest(s.curve, x);
+    if (d > tol) continue;
+    const t = fractionAt(s, x);
     if (nearEnd(s, x) || near(s, x)) continue;
     s.cuts.push({ t, x, v, name: point });
     if (!heldName.has(v)) heldName.set(v, point);
@@ -1284,23 +908,85 @@ function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Hel
     if (ra < base) up.set(rb, ra);
     else up.set(ra, rb);
   };
-  // Swept along u, so only pairs whose boxes overlap there are looked at.
-  // Not at all for the drawing's closed loops (`closedLoops`), which a
-  // crossing does not cut: there, the only vertices are the joins and the Ts.
-  const boxes = sources.map((s) => boxOf([s.piece]));
-  const byU = cutCrossings ? sources.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0 || i - j) : [];
+  // The class of either curve's end at `x`, or null: what a cut where two
+  // curves part — one leaving the stretch it shared with the other — is a vertex of.
+  const endClassAt = (a: Source, b: Source, x: V2): number | null => {
+    for (const s of [a, b]) {
+      if (s.layout.closed) continue;
+      for (const k of [0, 1] as const) if (dist2(x, endOf(s, k)) <= tol) return s.at![k];
+    }
+    return null;
+  };
+  // Swept along u, so only pairs whose boxes overlap are asked of the kernel.
+  // Every pair is asked where it lies along the other; where it crosses only
+  // for the drawing's cells — the drawing's closed loops (`closedLoops`) are
+  // not cut at a crossing: there, the only vertices are the joins and the Ts.
+  const boxes = sources.map((s) => loaded.box(s.curve));
+  const lying: { a: Source; b: Source; overlaps: { from: [number, number]; to: [number, number] }[] }[] = [];
+  const byU = sources.map((_, i) => i).sort((i, j) => boxes[i][0][0] - boxes[j][0][0] || i - j);
   for (let k = 0; k < byU.length; k++) {
-    for (let l = k + 1; l < byU.length && boxes[byU[l]].x0 <= boxes[byU[k]].x1 + tol; l++) {
+    for (let l = k + 1; l < byU.length && boxes[byU[l]][0][0] <= boxes[byU[k]][1][0] + tol; l++) {
       const [i, j] = byU[k] < byU[l] ? [byU[k], byU[l]] : [byU[l], byU[k]];
-      if (!overlaps(boxes[i], boxes[j], tol)) continue;
+      const [bi, bj] = [boxes[i], boxes[j]];
+      if (bi[0][1] > bj[1][1] + tol || bj[0][1] > bi[1][1] + tol) continue;
       const [a, b] = [sources[i], sources[j]];
-      for (const x of crossings(a.piece, b.piece, tol)) {
+      const { points, overlaps } = loaded.crossings(a.curve, b.curve, tol);
+      if (overlaps.length) {
+        lying.push({ a, b, overlaps });
+        continue;
+      }
+      if (!cutCrossings) continue;
+      // An end of either on the other is a touch: a T if held, nothing if not.
+      for (const x of points) {
+        if (nearEnd(a, x) || nearEnd(b, x)) continue;
         const [ca, cb] = [near(a, x), near(b, x)];
         if (ca && cb) { union(ca.v, cb.v); continue; }
         const v = ca?.v ?? cb?.v ?? next++;
         const name = ca?.name ?? cb?.name ?? null;
-        if (!ca) a.cuts.push({ t: fractionAlong(a.piece, x) ?? 0, x, v, name });
-        if (!cb) b.cuts.push({ t: fractionAlong(b.piece, x) ?? 0, x, v, name });
+        if (!ca) a.cuts.push({ t: fractionAt(a, x), x, v, name });
+        if (!cb) b.cuts.push({ t: fractionAt(b, x), x, v, name });
+      }
+    }
+  }
+
+  // Two curves lying along each other. In separate connected pieces of the
+  // drawing — a square's twin landing along a plate's edge, joined to it
+  // nowhere — nothing is cut: each piece is handed to the kernel on its own,
+  // and the two loops overlap as they always did. In one piece (two lines of
+  // a stepped block sharing a corner, one running on past the other) the
+  // kernel would be given two edges in one place, which it refuses; so there
+  // the stretch they share is the earlier's, and the later is cut where it
+  // parts from the earlier — at the class of whichever end lies there, else
+  // at a vertex of its own — and so is the earlier, where the later's end
+  // rests on it. A loop that turns at such a vertex runs between points
+  // nothing holds there, and no feature is built on it (operations.ts).
+  const piece = new Map<Source, Source>();
+  const root = (s: Source): Source => { while (piece.has(s)) s = piece.get(s)!; return s; };
+  const touching = new Map<number, Source>();
+  for (const s of sources) {
+    const vs = [...(s.at ?? []), ...s.cuts.map((c) => find(c.v))];
+    for (const v of vs) {
+      const other = touching.get(v);
+      if (!other) touching.set(v, s);
+      else if (root(other) !== root(s)) piece.set(root(s), root(other));
+    }
+  }
+  for (const { a, b, overlaps } of lying) {
+    if (root(a) !== root(b)) continue;
+    const [first, later] = a.order < b.order ? [a, b] : [b, a];
+    const laterIsB = later === b;
+    for (const o of overlaps) {
+      const ends = [o.from, o.to].map((t) => loaded.at(later.curve, laterIsB ? t[1] : t[0]).p);
+      const fr = ends.map((x) => fractionAt(later, x)).sort((p, q) => p - q) as [number, number];
+      later.dropped.push(fr);
+      for (const x of ends) {
+        const have = near(first, x) ?? near(later, x);
+        const v = have?.v ?? endClassAt(first, later, x) ?? next++;
+        const name = have?.name ?? null;
+        for (const s of [first, later]) {
+          if (nearEnd(s, x) || near(s, x)) continue;
+          s.cuts.push({ t: fractionAt(s, x), x, v, name });
+        }
       }
     }
   }
@@ -1310,7 +996,7 @@ function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Hel
   for (const s of sources) {
     for (const c of s.cuts) {
       c.v = find(c.v);
-      if (c.v < base) c.name ??= heldName.get(c.v)!;
+      if (c.v < base) c.name ??= heldName.get(c.v) ?? pointOfClass.get(c.v) ?? null;
       else through.set(c.v, [...(through.get(c.v) ?? []), { src: s, t: c.t }]);
     }
   }
@@ -1333,47 +1019,56 @@ function cutDrawing(model: Model, plane: LoopPlane, sources: Source[], held: Hel
   }
 
   const parts: Part[] = [];
+  const dropped = (s: Source, t0: number, t1: number) => s.dropped.some(([a, b]) => t0 >= a - 1e-9 && t1 <= b + 1e-9);
   for (const s of sources) {
     // One cut per vertex, and none at a line's or arc's own end class — either
     // can follow from two vertices having been found to be one.
     s.cuts = s.cuts.sort((a, b) => a.t - b.t)
       .filter((c, i, all) => all.findIndex((d) => d.v === c.v) === i && !s.at?.includes(c.v));
     for (const c of s.cuts) if (c.v >= base) c.name = keyOf.get(c.v)!;
-    const cuts = s.cuts;
-    if (s.kind === "circle") {
+    if (s.layout.closed) {
+      // Its seam, and the point halfway round, are vertices of their own
+      // where nothing cuts there: the kernel takes no edge that is a whole
+      // turn, and two half turns read as the whole entity (`runsOf`). A cut
+      // within tolerance of the seam is the seam, so no part runs past it.
+      for (const t of [0, 0.5]) {
+        const x = sheet.local(s.layout.point(t));
+        const there = near(s, x);
+        if (!there) s.cuts.push({ t, x, v: next++, name: null });
+        else if (t === 0) there.t = 0;
+      }
+      s.cuts.sort((a, b) => a.t - b.t);
+      const cuts = s.cuts;
       s.parts = cuts.length;
       cuts.forEach((c, k) => {
         const d = cuts[(k + 1) % cuts.length];
         const t1 = k + 1 < cuts.length ? d.t : d.t + 1;
-        parts.push({ src: s, k, t0: c.t, t1, at: [c.v, d.v], names: [c.name!, d.name!], piece: slice(s.piece, c.t, t1) });
+        if (!dropped(s, c.t, t1)) parts.push({ src: s, k, t0: c.t, t1, at: [c.v, d.v], names: [c.name, d.name], x0: c.x, x1: d.x });
       });
       continue;
     }
     const stops = [
-      { t: 0, v: s.at![0], name: s.ends![0] },
-      ...cuts.map((c) => ({ t: c.t, v: c.v, name: c.name! })),
-      { t: 1, v: s.at![1], name: s.ends![1] },
+      { t: 0, v: s.at![0], name: s.ends![0] as string | null, x: endOf(s, 0) },
+      ...s.cuts.map((c) => ({ t: c.t, v: c.v, name: c.name, x: c.x })),
+      { t: 1, v: s.at![1], name: s.ends![1] as string | null, x: endOf(s, 1) },
     ];
     s.parts = stops.length - 1;
     for (let k = 0; k + 1 < stops.length; k++) {
       const [a, b] = [stops[k], stops[k + 1]];
-      parts.push({
-        src: s, k, t0: a.t, t1: b.t, at: [a.v, b.v], names: [a.name, b.name],
-        piece: cuts.length ? slice(s.piece, a.t, b.t) : s.piece,
-      });
+      if (!dropped(s, a.t, b.t)) parts.push({ src: s, k, t0: a.t, t1: b.t, at: [a.v, b.v], names: [a.name, b.name], x0: a.x, x1: b.x });
     }
   }
   return parts;
 }
 
-// --- faces --------------------------------------------------------------------------
+// --- the graph: what is on a cycle, and what hangs together -------------------------
 
 /**
  * The parts that lie on no cycle — bridges, with every dangling tree among
  * them — by Tarjan's low-link, written for a multigraph: only the part just
  * come along is skipped, so two parts between the same two vertices are a
- * cycle, as a line and an arc between two points are, and a circle cut once
- * is a cycle on its own.
+ * cycle, as a line and an arc between two points are, and a circle's two
+ * halves are a cycle on their own.
  */
 function bridges(parts: Part[]): Set<number> {
   const adj = new Map<number, { id: number; to: number }[]>();
@@ -1404,129 +1099,53 @@ function bridges(parts: Part[]): Set<number> {
   return out;
 }
 
-/** The connected pieces of a plane's cut drawing, as lists of its parts. */
+/**
+ * The connected pieces of a plane's cut drawing, each as its parts **in the
+ * order the kernel takes them**: a spanning tree's parts first, found breadth
+ * first from the earliest part, then those that close cycles — so every part
+ * after the first leaves a vertex already placed, and the first of all is
+ * placed in the one face there is.
+ */
 function components(parts: Part[]): Part[][] {
-  const up = new Map<number, number>();
-  const find = (v: number): number => { while (up.has(v)) v = up.get(v)!; return v; };
-  for (const { at } of parts) {
-    const [a, b] = [find(at[0]), find(at[1])];
-    if (a !== b) up.set(b, a);
-  }
-  const by = new Map<number, Part[]>();
-  for (const p of parts) {
-    const root = find(p.at[0]);
-    by.set(root, [...(by.get(root) ?? []), p]);
-  }
-  return [...by.values()];
-}
-
-/**
- * A half-edge: part `h >> 1`, walked in its own direction when `h` is even and
- * against it when odd, so `h ^ 1` is the same part the other way.
- */
-type Half = number;
-
-/**
- * The minimal cycles of one connected, bridgeless component of the cut
- * drawing — the bounded faces, each split at any vertex its walk visits twice
- * — as lists of half-edges, each counter-clockwise.
- */
-function faceCycles(comp: Part[], size: number): Half[][] {
-  const halves = comp.length * 2;
-  const pieceOf = (h: Half): Piece => (h & 1 ? reversed(comp[h >> 1].piece) : comp[h >> 1].piece);
-  const fromOf = (h: Half): number => comp[h >> 1].at[h & 1];
-  const toOf = (h: Half): number => comp[h >> 1].at[1 - (h & 1)];
-
-  // Each vertex's outgoing half-edges in counter-clockwise order. Ties in
-  // direction go by curvature — the one bending left sits just
-  // counter-clockwise of the one bending less — and two parts identical even
-  // in that (the same line drawn twice) by a fixed imagined offset, larger
-  // index to the left of the part's direction from its lower-numbered end,
-  // which orders them one way at one end and the other way at the other, as
-  // two parallel edges a hair apart would be.
-  const around = new Map<number, Half[]>();
-  for (let h = 0; h < halves; h++) around.set(fromOf(h), [...(around.get(fromOf(h)) ?? []), h]);
-  const position = new Array<number>(halves);
-  for (const [v, list] of around) {
-    const keyed = list.map((h) => {
-      const piece = pieceOf(h);
-      const t = startTangent(piece);
-      const { at } = comp[h >> 1];
-      return { h, theta: Math.atan2(t[1], t[0]), kappa: curvature(piece), offset: (v === Math.min(...at) ? 1 : -1) * ((h >> 1) + 1) };
-    }).sort((a, b) => a.theta - b.theta);
-    const runs: (typeof keyed)[] = [];
-    for (const k of keyed) {
-      const run = runs.at(-1);
-      if (run && k.theta - run.at(-1)!.theta <= ANGLE_TIE) run.push(k);
-      else runs.push([k]);
+  const adj = new Map<number, { id: number; to: number }[]>();
+  parts.forEach(({ at }, id) => {
+    for (const [a, b] of [[at[0], at[1]], [at[1], at[0]]]) {
+      const list = adj.get(a) ?? [];
+      list.push({ id, to: b });
+      adj.set(a, list);
     }
-    // −π and π are one direction.
-    if (runs.length > 1 && runs[0][0].theta + TAU - runs.at(-1)!.at(-1)!.theta <= ANGLE_TIE) runs[0].unshift(...runs.pop()!);
-    const sameKappa = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
-    const ordered = runs.flatMap((run) => run.sort((a, b) =>
-      (sameKappa(a.kappa, b.kappa) ? 0 : a.kappa - b.kappa) || a.offset - b.offset)).map((k) => k.h);
-    around.set(v, ordered);
-    ordered.forEach((h, i) => { position[h] = i; });
-  }
-
-  // Interior on the left: arriving along h, leave by the part just clockwise
-  // of the way back. Bounded faces come out counter-clockwise.
-  const next = (h: Half): Half => {
-    const list = around.get(toOf(h))!;
-    return list[(position[h ^ 1] - 1 + list.length) % list.length];
-  };
-  const area = (cycle: Half[]) => cycle.reduce((s, h) => s + pieceArea(pieceOf(h)), 0);
-  const nothing = AREA_TOL * size * size;
-
-  const cycles: Half[][] = [];
-  const seen = new Uint8Array(halves);
-  for (let h0 = 0; h0 < halves; h0++) {
-    if (seen[h0]) continue;
-    const walk: Half[] = [];
-    let h = h0;
-    do {
-      // `next` is a permutation, so this returns to h0; the bound is a
-      // tripwire, because a loop that never ends hangs the tab.
-      if (walk.length > halves) throw new Error("loops: a face walk did not close");
-      seen[h] = 1;
-      walk.push(h);
-      h = next(h);
-    } while (h !== h0);
-    // The unbounded face runs clockwise; a sliver between two copies of one
-    // line encloses nothing. Neither is a region.
-    if (!(area(walk) > nothing)) continue;
-    for (const cycle of splitAtRepeats(walk, fromOf, toOf)) {
-      const a = area(cycle);
-      if (Math.abs(a) <= nothing) continue;
-      // An island touching its outline at a point is walked clockwise as part
-      // of the annulus round it; turned round, it is the island's own face.
-      cycles.push(a > 0 ? cycle : cycle.slice().reverse().map((g) => g ^ 1));
+  });
+  const used = new Set<number>();
+  const out: Part[][] = [];
+  for (let start = 0; start < parts.length; start++) {
+    if (used.has(start)) continue;
+    const tree: Part[] = [], closers: Part[] = [];
+    const seen = new Set<number>([parts[start].at[0]]);
+    const queue = [parts[start].at[0]];
+    while (queue.length) {
+      const v = queue.shift()!;
+      for (const { id, to } of adj.get(v) ?? []) {
+        if (used.has(id)) continue;
+        used.add(id);
+        if (seen.has(to)) closers.push(parts[id]);
+        else { seen.add(to); queue.push(to); tree.push(parts[id]); }
+      }
     }
-  }
-  return cycles;
-}
-
-/** A closed walk as the simple cycles it is made of, split wherever it comes back to a vertex. */
-function splitAtRepeats(walk: Half[], fromOf: (h: Half) => number, toOf: (h: Half) => number): Half[][] {
-  const out: Half[][] = [];
-  const path: Half[] = [];
-  const at = new Map<number, number>([[fromOf(walk[0]), 0]]);
-  for (const h of walk) {
-    path.push(h);
-    const v = toOf(h);
-    const k = at.get(v);
-    if (k === undefined) {
-      at.set(v, path.length);
-      continue;
-    }
-    const cycle = path.splice(k);
-    for (const g of cycle) if (toOf(g) !== v) at.delete(toOf(g));
-    out.push(cycle);
+    out.push([...tree, ...closers]);
   }
   return out;
 }
 
 // --- members -------------------------------------------------------------------------
+
+/** One step of a face's walk: a part, the way it is walked. */
+interface Step {
+  part: Part;
+  back: boolean;
+}
+
+const stepFrom = (s: Step): number => s.part.at[s.back ? 1 : 0];
+const stepTo = (s: Step): number => s.part.at[s.back ? 0 : 1];
 
 /** Consecutive parts of one source, walked one way: one member. */
 interface Run {
@@ -1536,26 +1155,24 @@ interface Run {
   first: number;
   last: number;
   count: number;
-  /** The part of the source covered, as fractions of it — `lo < hi`, unwrapped across a circle's seam. */
+  /** The part of the source covered, as fractions of it — `lo < hi`, unwrapped across a closed curve's seam. */
   lo: number;
   hi: number;
   /** The vertices it is walked from and to, by name. */
-  from: string;
-  to: string;
+  from: string | null;
+  to: string | null;
 }
 
 /** Whether part `k` is the one walked straight after part `last` of `src`, going the way `back` says. */
 function follows(src: Source, back: boolean, last: number, k: number): boolean {
   const step = back ? -1 : 1;
-  return src.kind === "circle" ? k === mod(last + step, src.parts) : k === last + step;
+  return src.layout.closed ? k === mod(last + step, src.parts) : k === last + step;
 }
 
-/** A cycle of half-edges as its members: each the longest run of one entity the cycle walks. */
-function runsOf(cycle: Half[], comp: Part[]): Run[] {
+/** A cycle of steps as its members: each the longest run of one entity the cycle walks. */
+function runsOf(cycle: Step[]): Run[] {
   const runs: Run[] = [];
-  for (const h of cycle) {
-    const part = comp[h >> 1];
-    const back = (h & 1) === 1;
+  for (const { part, back } of cycle) {
     const len = part.t1 - part.t0;
     const run = runs.at(-1);
     if (run && run.src === part.src && run.back === back && run.count < part.src.parts && follows(part.src, back, run.last, part.k)) {
@@ -1594,20 +1211,14 @@ const wholeRun = (run: Run): boolean => run.count === run.src.parts;
 function memberOf(run: Run): LoopMember {
   const { src, back } = run;
   if (wholeRun(run)) {
-    if (src.kind === "circle") return { name: src.name, reversed: back, from: null, to: null, span: null };
+    if (src.layout.closed) return { name: src.name, reversed: back, from: null, to: null, span: null };
     return { name: src.name, reversed: back, from: src.ends![back ? 1 : 0], to: src.ends![back ? 0 : 1], span: null };
   }
   // Sums of parts drift by an ulp or two; a cut is where it is, and a line's
   // ends are exactly 0 and 1.
   const snap = (x: number) => (Math.abs(x - Math.round(x)) < 1e-12 ? Math.round(x) : x);
-  const shift = src.kind === "circle" ? Math.floor(snap(run.lo)) : 0;
+  const shift = src.layout.closed ? Math.floor(snap(run.lo)) : 0;
   return { name: src.name, reversed: back, from: run.from, to: run.to, span: [snap(run.lo - shift), snap(run.hi - shift)] };
-}
-
-/** A run's outline, walked as the loop walks it. */
-function runPiece(run: Run): Piece {
-  const piece = wholeRun(run) ? run.src.piece : slice(run.src.piece, run.lo, run.hi);
-  return run.back ? reversed(piece) : piece;
 }
 
 /** A counter-clockwise cycle's runs, started from the earliest-made member, at its earliest portion. */
@@ -1624,19 +1235,218 @@ function before(a: number[], b: number[]): boolean {
   return a.length < b.length;
 }
 
+/**
+ * A face's loop as the simple cycles it is made of: the parts it walks out and
+ * straight back along (a spur — a stray line, a bridge to an island) left out,
+ * and the walk split wherever it comes back to a vertex (an island touching
+ * the outline at a point is walked as part of the annulus round it).
+ */
+function simpleCycles(walk: Step[]): Step[][] {
+  // A part used both ways by one loop bounds nothing: a spur, or a tree of them.
+  const uses = new Map<Part, number>();
+  for (const s of walk) uses.set(s.part, (uses.get(s.part) ?? 0) + 1);
+  const kept = walk.filter((s) => uses.get(s.part) === 1);
+  const out: Step[][] = [];
+  const path: Step[] = [];
+  const at = new Map<number, number>();
+  for (const s of kept) {
+    // A gap in the walk (a spur removed between two cycles) starts afresh:
+    // what came before has closed already, or closes nothing.
+    if (path.length && stepTo(path[path.length - 1]) !== stepFrom(s)) {
+      path.length = 0;
+      at.clear();
+    }
+    if (!at.has(stepFrom(s))) at.set(stepFrom(s), path.length);
+    path.push(s);
+    const v = stepTo(s);
+    const k = at.get(v);
+    if (k === undefined) { at.set(v, path.length); continue; }
+    const cycle = path.splice(k);
+    for (const g of cycle) if (stepTo(g) !== v) at.delete(stepTo(g));
+    at.delete(v);
+    if (cycle.length) out.push(cycle);
+  }
+  return out;
+}
+
+// --- a loop's own face, and what is asked of it ----------------------------------------
+
+/**
+ * What the kernel holds for a loop: the face its members bound, in a sheet of
+ * its own, and what has been read off it. Built on first use (`geoOf`) and
+ * let go when the drawing changes (`Cache`), whoever still holds the `Loop`.
+ */
+interface Geo {
+  sheet: Sheet;
+  face: number;
+  interior?: V2;
+  area?: number;
+}
+
+/** What one model's drawing has been asked, kept until anything it read could have changed. */
+interface Cache {
+  key: string;
+  loops: Map<string, Loop[]>;
+  geos: Map<Loop, Geo>;
+}
+
+const caches = new WeakMap<Model, Cache>();
+
+/** The model's structure and every value of its problem — what the loops are a function of. */
+function stateKey(model: Model): string {
+  let sum = 0;
+  const n = model.problem.varCount;
+  for (let i = 0; i < n; i++) sum += (i + 1) * model.problem.getVar(i);
+  return `${model.revision}|${n}|${sum}`;
+}
+
+/**
+ * The cache for the model as it stands. A change frees every face the kernel
+ * held for the state before, so what the kernel keeps is bounded by one
+ * drawing's worth; a `Loop` from before that is asked again has its face
+ * built again from its members.
+ */
+function cacheOf(model: Model): Cache {
+  const key = stateKey(model);
+  let c = caches.get(model);
+  if (!c || c.key !== key) {
+    if (c) for (const g of c.geos.values()) planeKernel().free(g.face);
+    c = { key, loops: new Map(), geos: new Map() };
+    caches.set(model, c);
+  }
+  return c;
+}
+
+/**
+ * The kernel curves of a loop's members, in a sheet about them, head to
+ * tail as the loop walks them — a closed chain the kernel makes a face of.
+ */
+function memberCurves(model: Model, loop: Loop): { sheet: Sheet; members: Member[] } {
+  const layouts = loop.members.map((m) => ({ m, layout: layoutOf(model, model.entities.get(m.name)!) }));
+  const reach = layouts.flatMap(({ layout }) => layout?.reach(loop.plane) ?? []);
+  const sheet = sheetOf(loop.plane, reach);
+  const members: Member[] = [];
+  for (const { m, layout } of layouts) {
+    if (!layout) throw new Error(`"${m.name}" cannot be laid out as it stands, so no face can be made of it`);
+    const [f0, f1] = m.span ?? [0, 1];
+    // A whole turn is two half turns to the kernel; a part across a closed
+    // curve's seam is one piece to the seam and one from it; a part is itself.
+    const stops = m.span === null && layout.closed ? [[0, 0.5], [0.5, 1]] : f1 > 1 ? [[f0, 1], [0, f1 - 1]] : [[f0, f1]];
+    for (const [a, b] of stops) {
+      const piece = layout.piece(sheet, a, b);
+      if (piece) members.push(piece.member);
+    }
+  }
+  return { sheet, members };
+}
+
+/** The kernel's face for a loop, built on first use and kept with the drawing's state. */
+function geoOf(model: Model, loop: Loop): Geo {
+  const c = cacheOf(model);
+  let g = c.geos.get(loop);
+  if (!g) {
+    const { sheet, members } = memberCurves(model, loop);
+    g = { sheet, face: planeKernel().face(members) };
+    c.geos.set(loop, g);
+  }
+  return g;
+}
+
+/**
+ * A loop with its `area` read off its kernel face on first use — the one way
+ * a `Loop` is made here and in regions.ts, so the two cannot disagree on
+ * what an area is.
+ */
+export function makeLoop(model: Model, members: LoopMember[], plane: LoopPlane): Loop {
+  const loop = { members, plane, parent: null, children: [] } as unknown as Loop;
+  Object.defineProperty(loop, "area", {
+    enumerable: true,
+    get: () => {
+      const g = geoOf(model, loop);
+      g.area ??= planeKernel().area(g.face, AREA_ACCURACY) / (g.sheet.scale * g.sheet.scale);
+      return g.area;
+    },
+  });
+  return loop;
+}
+
+/**
+ * The world points a loop's members run between — a line's ends, an arc's,
+ * the places along an entity a portion runs from and to; a whole closed
+ * curve has none.
+ */
+function loopVertices(model: Model, loop: Loop): number[][] {
+  const out: number[][] = [];
+  for (const m of loop.members) {
+    const layout = layoutOf(model, model.entities.get(m.name)!);
+    if (!layout || (m.span === null && layout.closed)) continue;
+    const [f0, f1] = m.span ?? [0, 1];
+    out.push(layout.point(f0), layout.point(f1));
+  }
+  return out;
+}
+
+/**
+ * **Whether `inner` lies wholly inside `outer`**: a point inside `inner` is
+ * inside `outer`, and every vertex of `inner` is inside or on it — the
+ * second because the first alone cannot tell a loop inside another from one
+ * lying partly over it along a shared edge (a square's twin landing along a
+ * plate's edge, joined to it nowhere), while two loops that cross nowhere
+ * are nested, apart, or just that. Touching at a point still counts as
+ * inside. Both are the kernel's classification.
+ */
+export function withinLoop(model: Model, inner: Loop, outer: Loop): boolean {
+  if (!insideLoop(model, outer, interiorPoint(model, inner))) return false;
+  const g = geoOf(model, outer);
+  const K = planeKernel();
+  return loopVertices(model, inner).every((p) => K.contains(g.face, g.sheet.local(p)) !== 0);
+}
+
+/** A world point strictly inside the loop — the kernel's own, read once. */
+export function interiorPoint(model: Model, loop: Loop): number[] {
+  const g = geoOf(model, loop);
+  g.interior ??= planeKernel().interior(g.face);
+  return g.sheet.world(g.interior);
+}
+
+/** Whether a world point lies within the loop's plane, to a millionth of the loop's size (the span of what bounds it). */
+function onPlaneOf(model: Model, loop: Loop, world: number[]): boolean {
+  const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
+  return off <= 1e-6 * Math.max(1, KERNEL_SIZE / geoOf(model, loop).sheet.scale);
+}
+
+/**
+ * Whether a world point lies inside `loop` — in its plane, to a millionth of
+ * the loop's size, and strictly within its outline by the kernel's
+ * classification. `loopAround`'s test for one loop, which the containment
+ * tree cannot always answer: a loop inside an outline that a third loop
+ * overlaps has that third loop, not the outline, as its smallest container,
+ * or none at all (operations.ts's `featureRegion`).
+ */
+export function insideLoop(model: Model, loop: Loop, world: number[]): boolean {
+  if (!onPlaneOf(model, loop, world)) return false;
+  const g = geoOf(model, loop);
+  return planeKernel().contains(g.face, g.sheet.local(world)) === 1;
+}
+
 // --- finding them -------------------------------------------------------------------
 
-/** A loop as it is being found: the public data, plus its outline and where it came from. */
+/** A loop as it is being found: the public data, plus where it came from. */
 interface Found {
   loop: Loop;
-  outline: Piece[];
+  /** The plane group and the connected piece of its drawing it was read from, and the kernel's face there. */
   group: number;
+  component: number;
+  face: number;
+  /** The parts its outline runs along. */
+  parts: Set<Part>;
   /**
    * Its members' creation orders, each followed by where along its entity it
    * starts (−1 whole), ascending — what sorts the listing.
    */
   rank: number[];
-  size: number;
+  /** The box round it in the sheet — a prefilter for containment. */
+  box: [V2, V2];
 }
 
 /**
@@ -1647,14 +1457,28 @@ interface Found {
  * which a region's signature is read against (regions.ts). `only` reads the
  * drawing as if it had those entities and no others: what "the loop these
  * entities form" means, however the rest of the drawing has changed round it.
+ * The answer is kept until the drawing changes, so a frame that asks many
+ * times asks the kernel once.
  */
 export function findLoops(model: Model, how: { crossings?: boolean; only?: ReadonlySet<string> } = {}): Loop[] {
   const crossings = how.crossings ?? true;
   if (model.dim !== 2 && model.dim !== 3) {
     throw new Error(`loops lie in a plane, in a 2D or 3D model — this one is ${model.dim}D`);
   }
+  const c = cacheOf(model);
+  const key = `${crossings ? "x" : "-"}|${how.only ? [...how.only].sort().join(",") : "*"}`;
+  let loops = c.loops.get(key);
+  if (!loops) {
+    loops = find(model, crossings, how.only);
+    c.loops.set(key, loops);
+  }
+  return loops;
+}
+
+function find(model: Model, cutCrossings: boolean, only?: ReadonlySet<string>): Loop[] {
+  const K = planeKernel();
   const classOf = joinClasses(model);
-  const { edges, circles } = collect(model, classOf, how.only);
+  const { edges, circles } = collect(model, classOf, only);
   const groups = candidatePlanes(model, edges, circles);
   // A construction point cuts no edge it is held on (`Model.isConstruction`): reference, and no vertex of a region.
   const held = heldOnCurves(model).filter((h) => !model.isConstruction(h.point));
@@ -1672,58 +1496,160 @@ export function findLoops(model: Model, how: { crossings?: boolean; only?: Reado
     const curves = [...lines.filter((e) => e.kind === "arc"), ...framed].sort((a, b) => a.order - b.order).map((c) => c.name);
     const plane = orientPlane(model, g, lines.filter((e) => e.kind === "line"), curves);
 
-    const sources: Source[] = [
-      // An open path walks, cuts and joins as an arc does: an edge with two ends.
-      ...lines.map((e): Source => ({
-        name: e.name, kind: e.kind === "path" ? "arc" : e.kind, order: e.order, piece: pieceOf(model, e.name, plane), ends: e.ends, at: e.at, cuts: [], parts: 1,
-      })),
-      ...rings.map((c): Source => ({
-        name: c.name, kind: "circle", order: c.order, piece: pieceOf(model, c.name, plane), ends: null, at: null, cuts: [], parts: 0,
-      })),
-    ];
-    const box = boxOf(sources.map((s) => s.piece));
-    const size = Math.max(1, Math.hypot(box.x1 - box.x0, box.y1 - box.y0));
-    const tol = LENGTH_TOL * size;
-
-    const parts = cutDrawing(model, plane, sources, held, classOf, tol, crossings);
+    // Every entity of the plane, laid out, and the sheet about them all.
+    const laid = [
+      ...lines.map((e) => ({ name: e.name, order: e.order, ends: e.ends as [string, string] | null, at: e.at as [number, number] | null })),
+      ...rings.map((c) => ({ name: c.name, order: c.order, ends: null, at: null })),
+    ].flatMap((e) => {
+      const layout = layoutOf(model, model.entities.get(e.name)!);
+      return layout ? [{ ...e, layout }] : [];
+    });
+    const sheet = sheetOf(plane, laid.flatMap((e) => e.layout.reach(plane)));
+    // The whole curves, into the kernel, for the questions asked of whole
+    // curves: their boxes, where they meet, where a held point is along them.
+    // A curve the kernel cannot take (one shorter than its tolerance) bounds nothing.
+    const sources: Source[] = [];
+    const members: Member[] = [];
+    for (const e of laid) {
+      const whole = e.layout.piece(sheet, 0, 1);
+      if (!whole) continue;
+      sources.push({ name: e.name, order: e.order, layout: e.layout, curve: members.length, ends: e.ends, at: e.at, cuts: [], parts: 0, dropped: [] });
+      members.push(whole.member);
+    }
+    if (!sources.length) return;
+    const loaded = K.load(members);
+    const boxes = sources.map((s) => loaded.box(s.curve));
+    const parts = cutDrawing(model, sheet, sources, held, classOf, loaded, cutCrossings);
     const cut = bridges(parts);
-    for (const comp of components(parts.filter((_, i) => !cut.has(i)))) {
-      for (const cycle of faceCycles(comp, size)) {
-        const runs = rotateToEarliest(runsOf(cycle, comp));
-        const members = runs.map(memberOf);
-        const outline = runs.map(runPiece);
-        const key = members.map((m) => (m.span ? `${m.name}@${m.span[0].toFixed(9)}` : m.name)).sort().join(",");
-        if (keys.has(key)) continue;
+    const kept = parts.filter((_, i) => !cut.has(i));
+    components(kept).forEach((comp, ci) => {
+      // The pieces of this connected part of the drawing, each a kernel
+      // curve between its two vertices, the kernel's way round.
+      const pieceMembers: Member[] = [];
+      const pieces: KernelPiece[] = [];
+      const byPiece: { part: Part; flip: boolean }[] = [];
+      for (const p of comp) {
+        const piece = p.src.layout.piece(sheet, p.t0, p.t1);
+        if (!piece) continue;
+        pieces.push(piece.flip
+          ? { curve: pieceMembers.length, v0: p.at[1], at0: p.x1, v1: p.at[0], at1: p.x0 }
+          : { curve: pieceMembers.length, v0: p.at[0], at0: p.x0, v1: p.at[1], at1: p.x1 });
+        pieceMembers.push(piece.member);
+        byPiece.push({ part: p, flip: piece.flip });
+      }
+      if (!pieces.length) return;
+      let faces;
+      try {
+        faces = K.load(pieceMembers).cells(pieces, KERNEL_SIZE);
+      } catch (e) {
+        const names = [...new Set(comp.map((p) => p.src.name))].join(", ");
+        const dump = process.env.ZEROCAD_DUMP_PIECES ? ` ${JSON.stringify({ pieces, members: pieceMembers })}` : "";
+        throw new Error(`the kernel could not make faces of ${names}: ${e instanceof Error ? e.message : String(e)}${dump}`);
+      }
+      // A step of a face's walk: the piece's part, walked against its own
+      // direction when the kernel runs the piece backwards and the piece ran
+      // the part forwards, or the other way about.
+      const stepsOf = (uses: PieceUse[]): Step[] =>
+        uses.filter((u) => u.piece >= 0).map((u) => ({ part: byPiece[u.piece].part, back: u.forward === byPiece[u.piece].flip }));
+      const make = (steps: Step[], face: number): Found | null => {
+        const runs = rotateToEarliest(runsOf(steps));
+        const loopMembers = runs.map(memberOf);
+        const key = loopMembers.map((m) => (m.span ? `${m.name}@${m.span[0].toFixed(9)}` : m.name)).sort().join(",");
+        if (keys.has(key)) return null;
         keys.add(key);
-        found.push({
-          loop: { members, plane, area: outline.reduce((s, p) => s + pieceArea(p), 0), parent: null, children: [] },
-          outline, group: gi, size,
+        const own = new Set(steps.map((s) => s.part));
+        const f: Found = {
+          loop: makeLoop(model, loopMembers, plane), group: gi, component: ci, face, parts: own,
           rank: rankOf(runs.map((r): [number, number] => [r.src.order, wholeRun(r) ? -1 : mod(r.lo, 1)])),
+          box: boxOf([...own].flatMap((p) => boxes[sources.indexOf(p.src)])),
+        };
+        found.push(f);
+        return f;
+      };
+      // Each face's outer loop as its simple cycles. A face whose walk is one
+      // cycle is read first, so an island touched by its outline is listed
+      // from its own face, the right way round; the walks with a pinch or a
+      // spur come after, and a cycle already listed is an island of theirs.
+      const walks = faces.map((face) => (face.outside ? [] : face.loops.filter((l) => l.outer).map((l) => simpleCycles(stepsOf(l.uses)))));
+      const own = new Map<number, Found>();
+      const within = new Map<number, Set<Part>[]>();
+      const note = (fi: number, parts: Set<Part>) => within.set(fi, [...(within.get(fi) ?? []), parts]);
+      for (const pass of [0, 1]) {
+        faces.forEach((face, fi) => {
+          if (face.outside) return;
+          for (const cycles of walks[fi]) {
+            if ((cycles.length === 1) !== (pass === 0)) continue;
+            for (const steps of cycles) {
+              const f = make(steps, fi);
+              if (f) own.set(fi, f);
+              else note(fi, new Set(steps.map((s) => s.part)));
+            }
+          }
+          if (pass === 1) {
+            for (const l of face.loops) if (!l.outer) for (const steps of simpleCycles(stepsOf(l.uses))) note(fi, new Set(steps.map((s) => s.part)));
+          }
         });
       }
-    }
-    for (const s of sources) {
-      // A circle nothing cuts is a loop on its own.
-      if (s.kind !== "circle" || s.parts > 0 || keys.has(s.name)) continue;
-      keys.add(s.name);
-      // Counter-clockwise about the plane's normal: against the circle's own
-      // way round when its frame faces the other way.
-      const own = s.piece;
-      // By its area's sign, which for a circle is its sweep's.
-      const outline = [own.kind !== "line" && pieceArea(own) < 0 ? reversed(own) : own];
-      found.push({
-        loop: {
-          members: [{ name: s.name, reversed: outline[0] !== own, from: null, to: null, span: null }],
-          plane, area: pieceArea(outline[0]), parent: null, children: [],
-        },
-        outline, group: gi, rank: [s.order, -1], size,
-      });
-    }
+      // Within the piece, the kernel's own holes and pinches say what is
+      // inside what: a cell whose outline runs along a hole of a face, or
+      // along a loop the face's walk goes round, lies in that face.
+      for (const [fi, sets] of within) {
+        const parent = own.get(fi);
+        if (!parent) continue;
+        for (const set of sets) {
+          for (const child of own.values()) {
+            if (child === parent || child.loop.parent !== null) continue;
+            if ([...set].some((p) => child.parts.has(p))) child.loop.parent = found.indexOf(parent);
+          }
+        }
+      }
+    });
   });
 
-  found.sort((a, b) => (before(a.rank, b.rank) ? -1 : before(b.rank, a.rank) ? 1 : 0));
-  relateContainment(found);
-  return found.map((f) => f.loop);
+  // The listing's order, and parents as indices into it.
+  const order = found.map((_, i) => i).sort((a, b) => (before(found[a].rank, found[b].rank) ? -1 : before(found[b].rank, found[a].rank) ? 1 : 0));
+  const place = new Map(order.map((old, i) => [old, i]));
+  const sorted = order.map((i) => found[i]);
+  for (const f of sorted) if (f.loop.parent !== null) f.loop.parent = place.get(f.loop.parent)!;
+  relateAcross(model, sorted);
+  sorted.forEach((f, i) => { if (f.loop.parent !== null) sorted[f.loop.parent].loop.children.push(i); });
+  return sorted.map((f) => f.loop);
+}
+
+function boxOf(pts: V2[]): [V2, V2] {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return [[x0, y0], [x1, y1]];
+}
+
+/**
+ * Containment between connected pieces of one plane's drawing that touch
+ * nowhere — a circle inside a plate — which the kernel's holes cannot say,
+ * since each piece was asked about on its own: a loop with no container among
+ * its own piece has, for its parent, the smallest loop of another piece whose
+ * face holds a point inside it (boxes first, the kernel's classification
+ * then; the smallest is the one the others all hold).
+ */
+function relateAcross(model: Model, found: Found[]): void {
+  for (let i = 0; i < found.length; i++) {
+    const a = found[i];
+    if (a.loop.parent !== null) continue;
+    const candidates: number[] = [];
+    for (let j = 0; j < found.length; j++) {
+      const b = found[j];
+      if (i === j || a.group !== b.group || a.component === b.component) continue;
+      const ab = a.box, bb = b.box;
+      if (ab[0][0] < bb[0][0] - 1e-6 || ab[0][1] < bb[0][1] - 1e-6 || ab[1][0] > bb[1][0] + 1e-6 || ab[1][1] > bb[1][1] + 1e-6) continue;
+      if (withinLoop(model, a.loop, b.loop)) candidates.push(j);
+    }
+    if (!candidates.length) continue;
+    // The smallest container is inside every other.
+    let best = candidates[0];
+    for (const j of candidates.slice(1)) {
+      if (withinLoop(model, found[j].loop, found[best].loop)) best = j;
+    }
+    a.loop.parent = best;
+  }
 }
 
 /**
@@ -1736,9 +1662,9 @@ export function findLoops(model: Model, how: { crossings?: boolean; only?: Reado
  * against — "inside these loops, outside those" — because each is a thing of
  * the drawing with a stable name (`loopKey`), where a cell between two
  * crossings has none that the next drag cannot change. A component whose own
- * edges cross one another (a bow-tie) still yields its cycles, each walked as
- * the face walk finds it; which lobe counts as inside is read off the walk
- * (regions.ts), the same way every time.
+ * edges cross one another (a bow-tie) is cut where it crosses, by the kernel
+ * that finds its faces: two lobes of one key, which a region names and the
+ * drawing cannot tell apart — said so, in words, by regions.ts.
  */
 export function closedLoops(model: Model): Loop[] {
   return findLoops(model, { crossings: false });
@@ -1754,64 +1680,6 @@ export function loopKey(loop: Pick<Loop, "members">): string {
   return [...new Set(loop.members.map((m) => m.name))].sort().join(",");
 }
 
-/**
- * Fills in `parent` and `children`: for each loop, the smallest coplanar loop
- * that wholly contains it.
- */
-function relateContainment(found: Found[]): void {
-  const boxes = found.map((f) => boxOf(f.outline));
-  for (let i = 0; i < found.length; i++) {
-    const a = found[i];
-    let best = -1;
-    for (let j = 0; j < found.length; j++) {
-      const b = found[j];
-      if (i === j || a.group !== b.group) continue;
-      if (!(a.loop.area < b.loop.area - AREA_TOL * b.size * b.size)) continue;
-      if (!contains(b, a, boxes[j], boxes[i])) continue;
-      if (best < 0 || b.loop.area < found[best].loop.area) best = j;
-    }
-    if (best < 0) continue;
-    a.loop.parent = best;
-    found[best].loop.children.push(i);
-  }
-}
-
-/**
- * Whether `outer` wholly contains `inner`, both in one plane. Their outlines
- * must not cross; with that settled, `inner` is all on one side of `outer`'s
- * outline (touching it is allowed), so its ends and midpoints all being inside
- * or on it — and one of them clear inside — decides it.
- */
-function contains(outer: Found, inner: Found, ob: Box, ib: Box): boolean {
-  const tol = LENGTH_TOL * outer.size;
-  if (ib.x0 < ob.x0 - tol || ib.y0 < ob.y0 - tol || ib.x1 > ob.x1 + tol || ib.y1 > ob.y1 + tol) return false;
-  for (const p of inner.outline) for (const q of outer.outline) if (crossings(p, q, tol).length) return false;
-  const probes = inner.outline.flatMap((piece) =>
-    piece.kind === "arc" && Math.abs(piece.sweep) >= TAU - 1e-12
-      ? [0, 1, 2, 3].map((k) => onCurve(piece, piece.t0 + (k * Math.PI) / 2))
-      : whole(piece) ? [0, 0.25, 0.5, 0.75].map((t) => pointAt(piece, t))
-        : [piece.p, midpoint(piece)]);
-  let clear = false;
-  for (const x of probes) {
-    if (outer.outline.some((piece) => distanceTo(piece, x) <= tol)) continue;
-    if (!inside(outer.outline, x)) return false;
-    clear = true;
-  }
-  return clear;
-}
-
-/** A loop's outline, re-read from the model in its plane — what `loopAt` tests a click against. */
-function outlineOf(model: Model, loop: Loop): Piece[] {
-  // `pieceOf` is each member in its own direction — a circle's being
-  // counter-clockwise about its own frame — and `span` is measured the same
-  // way, so a slice and then `reversed` is all it takes.
-  return loop.members.map((m) => {
-    const own = pieceOf(model, m.name, loop.plane);
-    const piece = m.span ? slice(own, m.span[0], m.span[1]) : own;
-    return m.reversed ? reversed(piece) : piece;
-  });
-}
-
 // --- the click ------------------------------------------------------------------------
 
 /**
@@ -1823,11 +1691,10 @@ function outlineOf(model: Model, loop: Loop): Piece[] {
 export function loopAt(model: Model, view: View, sx: number, sy: number, loops: Loop[] = findLoops(model)): Loop | null {
   const hits: { i: number; depth: number }[] = [];
   loops.forEach((loop, i) => {
-    const outline = outlineOf(model, loop);
-    if (edgeOn(view, loop.plane, outline)) return;
+    if (edgeOn(model, view, loop)) return;
     const { origin, u, v } = loop.plane;
     const w = screenToPlane(view, sx, sy, { origin, u, v });
-    if (!w || !inside(outline, toPlane(loop.plane, w))) return;
+    if (!w || !insideLoop(model, loop, w)) return;
     hits.push({ i, depth: depth(view, w) });
   });
   // Innermost first: a loop around another hit loop is not what was clicked.
@@ -1845,34 +1712,48 @@ export function loopAt(model: Model, view: View, sx: number, sy: number, loops: 
 }
 
 /**
+ * Points along a member, as it is drawn: a line's two ends, an arc's as finely
+ * as the renderer draws it at this scale (a quarter-pixel polyline,
+ * `arcSegments`), a B-spline's by `sampleParams`.
+ */
+function memberSamples(model: Model, m: LoopMember, scale: number): number[][] {
+  const e = model.entities.get(m.name)!;
+  const [f0, f1] = m.span ?? [0, 1];
+  if (e.kind === "line") {
+    const [a, b] = [model.coords(e.refs[0]), model.coords(e.refs[1])];
+    return [f0, f1].map((f) => lift3(a.map((x, i) => x + f * (b[i] - x))));
+  }
+  const path = curvePath(model, e);
+  if (path) {
+    const [lo, hi] = domain(path.curve);
+    return sampleParams(path.curve, 0.25 / scale).filter((u) => u >= lo + f0 * (hi - lo) - 1e-12 && u <= lo + f1 * (hi - lo) + 1e-12).map((u) => pathPoint(path.curve, u));
+  }
+  const f = curveFrame(model, e)!;
+  const sweep = (isClosedEntity(e) ? TAU : f.sweep) * (f1 - f0);
+  const n = arcSegments(Math.abs(sweep), frameReach(f) * scale);
+  const start = (isClosedEntity(e) ? TAU : f.sweep) * f0;
+  return Array.from({ length: n + 1 }, (_, k) => arcPoint(f, start + (sweep * k) / n));
+}
+
+/**
  * Whether the loop is too nearly edge-on to have an inside on screen: thinner
  * than `EDGE_ON_PX` across the line its plane is seen as. The one screen-space
- * tolerance in this file. Arcs are sampled the way they are drawn (a quarter-
- * pixel polyline, `arcSegments`); a plane seen square-on has no thin direction
- * at all.
+ * tolerance in this file, over the points the loop is drawn with; a plane
+ * seen square-on has no thin direction at all.
  */
-function edgeOn(view: View, plane: LoopPlane, outline: Piece[]): boolean {
+function edgeOn(model: Model, view: View, loop: Loop): boolean {
   const { right, up } = viewAxes(view);
   // The screen direction the plane is foreshortened along: its normal, seen.
-  const m = [dot3(plane.normal, right), -dot3(plane.normal, up)];
+  const m = [dot3(loop.plane.normal, right), -dot3(loop.plane.normal, up)];
   const len = Math.hypot(m[0], m[1]);
   if (len < 1e-12) return false;
   let lo = Infinity, hi = -Infinity;
-  const take = (p: P2) => {
-    const [x, y] = worldToScreen(view, toWorld(plane, p));
-    const s = (x * m[0] + y * m[1]) / len;
-    lo = Math.min(lo, s); hi = Math.max(hi, s);
-  };
-  for (const piece of outline) {
-    if (piece.kind === "line") { take(piece.p); continue; }
-    if (piece.kind === "path") {
-      for (const u of sampleParams({ ...piece.curve, ctrl: piece.curve.ctrl.map((c) => toWorld(plane, [c[0], c[1]])) }, 0.25 / view.scale)) {
-        take(onPath(piece, u));
-      }
-      continue;
+  for (const member of loop.members) {
+    for (const p of memberSamples(model, member, view.scale)) {
+      const [x, y] = worldToScreen(view, p);
+      const s = (x * m[0] + y * m[1]) / len;
+      lo = Math.min(lo, s); hi = Math.max(hi, s);
     }
-    const n = arcSegments(Math.abs(piece.sweep), Math.max(piece.r, rb(piece)) * view.scale);
-    for (let k = 0; k < n; k++) take(onCurve(piece, piece.t0 + (piece.sweep * k) / n));
   }
   return hi - lo < EDGE_ON_PX;
 }
@@ -1900,7 +1781,7 @@ export function describeLoop(loop: Loop, all: Loop[]): string {
 
 /**
  * The loop a world point lies inside, or null: the innermost coplanar loop
- * whose outline holds `world` — `loopAt`'s question asked of a point rather
+ * whose face holds `world` — `loopAt`'s question asked of a point rather
  * than a pixel. What a region picked earlier is found again by after the
  * drawing has changed under it: a feature tool keeps where each region was
  * clicked (`RegionHit.at`), and a loop found afresh has new indices, and after
@@ -1910,43 +1791,11 @@ export function describeLoop(loop: Loop, all: Loop[]): string {
  */
 export function loopAround(model: Model, world: number[], loops: Loop[] = findLoops(model)): Loop | null {
   const hits: number[] = [];
-  loops.forEach((loop, i) => {
-    const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
-    if (off > 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)))) return;
-    if (inside(outlineOf(model, loop), toPlane(loop.plane, world))) hits.push(i);
-  });
+  loops.forEach((loop, i) => { if (insideLoop(model, loop, world)) hits.push(i); });
   const holdsAHit = (i: number) => hits.some((h) => {
     for (let p = loops[h].parent; p !== null; p = loops[p].parent) if (p === i) return true;
     return false;
   });
   const left = hits.filter((h) => !holdsAHit(h)).sort((a, b) => loops[a].area - loops[b].area || a - b);
   return left.length ? loops[left[0]] : null;
-}
-
-/**
- * Whether a world point lies inside `loop` — in its plane, to `loopAround`'s
- * tolerance, and within its outline by winding. `loopAround`'s test for one
- * loop, which the containment tree cannot always answer: a loop inside an
- * outline that a third loop overlaps has that third loop, not the outline, as
- * its smallest container, or none at all (operations.ts's `featureRegion`).
- */
-export function insideLoop(model: Model, loop: Loop, world: number[]): boolean {
-  const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
-  if (off > 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)))) return false;
-  return inside(outlineOf(model, loop), toPlane(loop.plane, world));
-}
-
-/**
- * Whether a world point lies *on* `loop`'s outline, to the same tolerance —
- * where inside and outside meet, and `insideLoop` answers by a hair. A
- * sample taken there decides nothing (regions.ts, `cellInside`): a square
- * drawn along a plate's edge has every point of that side on the plate's
- * outline, and the side's midpoint says the square is outside it.
- */
-export function onLoop(model: Model, loop: Loop, world: number[]): boolean {
-  const tol = 1e-6 * Math.max(1, Math.sqrt(Math.abs(loop.area)));
-  const off = Math.abs(dot3(sub3(lift3(world), loop.plane.origin), loop.plane.normal));
-  if (off > tol) return false;
-  const x = toPlane(loop.plane, world);
-  return outlineOf(model, loop).some((piece) => distanceTo(piece, x) <= tol);
 }

@@ -5,6 +5,32 @@
 
 import type { Member, Profile, V2 } from "./kernel.ts";
 
+/**
+ * A part of a conic as the kernel's exact curve: `c + a cos t·ux + b sin t·vy`
+ * for t from `t0` to `t1` in the plane's own coordinates (`ux`, `vy` its
+ * axes' unit directions as they land there, either hand), as rational
+ * quadratic pieces of at most a quarter turn — each the affine image of a
+ * circular arc's, its middle point where the end tangents meet and weighted
+ * the cosine of its half-sweep. A whole turn is four pieces, closing exactly.
+ */
+export function conicMember(c: V2, ux: V2, vy: V2, a: number, b: number, t0: number, t1: number): Member {
+  const k = Math.max(1, Math.ceil((t1 - t0) / (Math.PI / 2) - 1e-9));
+  const step = (t1 - t0) / k;
+  const w = Math.cos(step / 2);
+  const at = (t: number, s = 1): [number, number, number] => {
+    const [x, y] = [(a * Math.cos(t)) / s, (b * Math.sin(t)) / s];
+    return [c[0] + x * ux[0] + y * vy[0], c[1] + x * ux[1] + y * vy[1], s === 1 ? 1 : w];
+  };
+  const points: [number, number, number][] = [at(t0)];
+  for (let i = 0; i < k; i++) {
+    const s0 = t0 + i * step;
+    points.push(at(s0 + step / 2, w), at(s0 + step));
+  }
+  const knots = Array.from({ length: k + 1 }, (_, i) => i / k);
+  const mults = knots.map((_, i) => (i === 0 || i === k ? 3 : 2));
+  return { kind: "nurbs", degree: 2, knots, mults, points };
+}
+
 const rad = (d: number) => (d * Math.PI) / 180;
 
 /**
