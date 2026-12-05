@@ -583,11 +583,11 @@ async function main() {
   // The solid kernel, in the page: the drawing's regions are its to find
   // (docs/plans/kernel-answers-the-plane.md), and they are asked for by every
   // frame and every click, so it is here before the first drawing is read —
-  // the autosave's restore below reads regions off the saved drawing.
+  // the autosave's restore below reads regions off the saved drawing. The
+  // status line says so while it loads; no line is logged (a third line in
+  // the see-through log's tail overran the log pane on the smallest phones).
   statusLine.show("loading", "loading the solid kernel…");
-  const t0 = performance.now();
   await ensurePlaneKernel(planeModule);
-  log(`solid kernel loaded in the page (${(performance.now() - t0).toFixed(0)} ms)`);
 
   // `let`, not `const`: opening a saved file replaces the model outright, and
   // everything below reads through this binding so the swap reaches all of it.

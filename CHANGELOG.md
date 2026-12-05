@@ -9,7 +9,14 @@ decisions.
 ## 2026-12-05 — the kernel answers the plane: loops, regions and screen crossings are SMLib's
 
 *Gate on the branch (`claude/kernel-answers-the-plane`, from
-`origin/claude/resume-tasks-o7q02e` at `b700d70`): GATE_PLACEHOLDER*
+`origin/claude/resume-tasks-o7q02e` at `b700d70`): typecheck 0; unit
+2211/2211 with the solid kernel built (the oracle's fifteen cases among them,
+every volume unchanged); kernel 11/11; `npm run gate:walkthrough` 6/6; the
+full `npm run test:e2e` 870/872 (the two picture tests skipped, as always),
+in a real browser, 34 min. A first full run was 868/872: the two see-through
+phone-fit tests, failed by an extra start-up log line that made a third line
+in the log's tail on the smallest phones; the line is gone, and the full
+suite rerun on the final code. No pictures: nothing visible changed.*
 
 **The owner's rule** (2026-12-04, on the side-of-line test): *a geometry
 question is the kernel's to answer*. The hand-written geometry under the
